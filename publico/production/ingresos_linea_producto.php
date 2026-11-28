@@ -596,7 +596,7 @@ $topnav = topnav();
                 <div class="dash-header">
                     <div>
                         <h3>Ingresos por Línea de Producto</h3>
-                        <p>Consulta cuánto generó un grupo de productos y qué parte representa del total vendido. Incluye automáticamente variaciones, presentaciones al mayor y combos que contengan sus productos.</p>
+                        <p>Consulta cuánto generó un grupo de productos y qué parte representa del total vendido. Incluye automáticamente ventas de contado y crédito, variaciones, presentaciones al mayor y combos que contengan sus productos.</p>
                     </div>
                     <?php if ($tipo_u === 1): ?>
                         <div class="dash-controls">
@@ -663,7 +663,7 @@ $topnav = topnav();
                     <div class="kpi-card">
                         <div class="kpi-info">
                             <h6>Ingresos de la línea</h6>
-                            <small>Ventas del período seleccionado</small>
+                            <small>Ventas de contado y crédito del período</small>
                         </div>
                         <div class="kpi-value" id="kpiIngreso">$0.00</div>
                         <div class="kpi-metrics">

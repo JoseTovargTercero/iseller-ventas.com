@@ -254,7 +254,7 @@ switch ($accion) {
             INNER JOIN productos base ON base.id = COALESCE(NULLIF(parent.id_producto_relacionado, 0), NULLIF(pv.id_producto_relacionado, 0), pv.id)
             INNER JOIN linea_producto_items li ON li.linea_id = ? AND li.producto_id = base.id AND li.bss_id = oa.bss_id
             WHERE o.bss_id = ?
-              AND o.status IN (1, 4)
+              AND o.status IN (1, 2, 4)
               AND o.created >= ?
               AND o.created < DATE_ADD(?, INTERVAL 1 DAY)
               AND COALESCE(pv.es_combo, 0) = 0
@@ -295,7 +295,7 @@ switch ($accion) {
                 INNER JOIN productos combo2 ON combo2.id = oa2.product_id AND COALESCE(combo2.es_combo, 0) = 1
                 INNER JOIN combo_items ci2 ON ci2.combo_producto_id = oa2.product_id AND ci2.bss_id = oa2.bss_id
                 WHERE o2.bss_id = ?
-                  AND o2.status IN (1, 4)
+                  AND o2.status IN (1, 2, 4)
                   AND o2.created >= ?
                   AND o2.created < DATE_ADD(?, INTERVAL 1 DAY)
                   $sucCondCombo
@@ -372,7 +372,7 @@ switch ($accion) {
             FROM orden_articulos oa
             INNER JOIN orden o ON o.id = oa.order_id
             WHERE o.bss_id = ?
-              AND o.status IN (1, 4)
+              AND o.status IN (1, 2, 4)
               AND o.created >= ?
               AND o.created < DATE_ADD(?, INTERVAL 1 DAY)
               $sucCondDir
