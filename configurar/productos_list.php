@@ -36,6 +36,7 @@ if ($filtro) {
 }
 
 // Deja el stock al día descontando los pendientes antes de listar.
+$tieneStockPendiente = sp_asegurar_tabla($conexion);
 sp_sincronizar($conexion, (int) $bss_id, null, $filtro ? (int) $filtro : null);
 
 /*
@@ -82,9 +83,22 @@ $catSelect = $hasCatTable && $hasCatCol
     ? ", P.categoria, C.nombre AS categoria_nombre" . ($hasGrupoCol ? ", C.grupo AS categoria_grupo" : ", NULL AS categoria_grupo")
     : ", NULL AS categoria, NULL AS categoria_nombre, NULL AS categoria_grupo";
 
+// Stock pendiente: unidades vendidas sin existencia que aún no se han cubierto.
+// Si se filtra por sucursal se muestra solo el pendiente de esa sucursal; si no,
+// se suma el pendiente de todas las sucursales del negocio.
+$pendienteSelect = $tieneStockPendiente
+    ? "(SELECT COALESCE(SUM(SP.cantidad), 0)
+          FROM stock_pendiente SP
+         WHERE SP.bss_id = $bss_id
+           AND SP.id_producto = P.id"
+        . ($filtro ? " AND SP.id_sucursal = " . (int) $filtro : "")
+        . ") AS stock_pendiente"
+    : "0 AS stock_pendiente";
+
 $sql = "SELECT DISTINCT(S.id_producto), $select, P.codigo_barras, P.mayor, P.id as producto_id, S.id, P.nombre, P.proveedor, P.precio_compra, P.cantidad_unidades, P.origen, P.activo, MAX(NP.foto_url) AS foto_url,
 MAX(S.visible_venta) AS visible_venta, MAX(P.seguimiento_estricto) AS seguimiento_estricto,
 MAX(P.modo_control) AS modo_control, MAX(P.unidad) AS unidad,
+$pendienteSelect,
 (SELECT COUNT(*) FROM producto_tasas_personalizadas pt WHERE pt.producto_id = P.id AND pt.bss_id = P.bss_id) AS tasas_count $catSelect
 FROM stock AS S
 LEFT JOIN productos AS P ON P.id = S.id_producto
@@ -139,6 +153,7 @@ while ($row = $result->fetch_assoc()) {
             "cantidad_unidades" => $row["cantidad_unidades"],
             "porcentaje" => number_format($row["porcentaje"], 2) . '%',
             "stock" => $row["stock"],
+            "stock_pendiente" => (float) ($row['stock_pendiente'] ?? 0),
             "precio_venta_dolar" => $precios['precio_venta_dolar'],
             "precio_venta_bs" => $precios['precio_venta_bs'],
             "precio_venta_peso" => $precios['precio_venta_peso'],

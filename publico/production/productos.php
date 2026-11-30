@@ -41,6 +41,27 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
         <?php require_once('includes/headers.php'); ?>
         <link rel="stylesheet" href="theme.css">
         <link href='../vendors/select2/dist/css/select2.min.css' rel='stylesheet'>
+        <style>
+            .stock-celda {
+                display: inline-flex;
+                align-items: center;
+                flex-wrap: wrap;
+                gap: 5px;
+            }
+
+            .stock-pendiente-badge {
+                display: inline-block;
+                padding: 1px 6px;
+                border-radius: 20px;
+                background: rgba(245, 180, 91, .16);
+                color: #f5b45b;
+                font-size: 10px;
+                font-weight: 700;
+                line-height: 1.5;
+                white-space: nowrap;
+                vertical-align: middle;
+            }
+        </style>
 
     </head>
 
@@ -1196,6 +1217,18 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
                     return Number.isInteger(numero) ? String(numero) : String(Math.round(numero * 100) / 100);
                 }
 
+                // Stock físico + pendiente (unidades vendidas sin existencia).
+                function celdaStock(row) {
+                    const pendiente = Number(row.stock_pendiente) || 0;
+                    const base = row.mayor == '1'
+                        ? '<span style="margin: 5px;" class="fw-medium text-decoration-none me-2 badge badge-subtle-success">Mayor</span>'
+                        : formatearStock(row.stock);
+                    const badge = pendiente > 0
+                        ? `<span class="stock-pendiente-badge" title="Stock pendiente: ${formatearStock(pendiente)} unidades">Pend. ${formatearStock(pendiente)}</span>`
+                        : '';
+                    return `<span class="stock-celda">${base}${badge}</span>`;
+                }
+
                 // Cargar etabla de productos
                 function cargarProductos(sucursal = '') {
 
@@ -1224,7 +1257,7 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
                                     data.data.forEach(row => {
                                         productos[row.id] = row
 
-                                        const rest = (row.mayor == '1' ? '<span style="margin: 5px;" class="fw-medium text-decoration-none me-2 badge badge-subtle-success">Mayor</span>' : formatearStock(row.stock))
+                                        const rest = celdaStock(row);
 
                                         const hasFoto = !!row.imagen;
                                         const tasasBadge = Number(row.tasas_count) > 0
