@@ -118,6 +118,7 @@ function devolverStockCredito($conexion, $orderId, $bssId, $esMayor)
         throw new Exception('No se pudo preparar el stock');
     }
 
+    $sucursalesAfectadas = [];
     foreach ($lineas as $linea) {
         $productoId = (int) $linea['product_id'];
         $cantidad = (float) $linea['quantity'];
@@ -125,6 +126,7 @@ function devolverStockCredito($conexion, $orderId, $bssId, $esMayor)
         if ($cantidad <= 0) {
             continue;
         }
+        $sucursalesAfectadas[$sucursalId] = true;
 
         $canal = canal_devolver($conexion, $productoId, $sucursalId, $bssId, $cantidad, (int) $orderId, 0);
         if (!empty($canal['error'])) {
@@ -188,6 +190,11 @@ function devolverStockCredito($conexion, $orderId, $bssId, $esMayor)
     $stmtSumar->close();
     $stmtIdStock->close();
     $stmtSumarMayor->close();
+
+    // El stock devuelto primero cubre el stock pendiente, igual que al comprar.
+    foreach (array_keys($sucursalesAfectadas) as $sucursalId) {
+        sp_sincronizar($conexion, (int) $bssId, null, (int) $sucursalId);
+    }
 }
 
 function sumarStockCredito($stmt, $productoId, $cantidad, $sucursalId, $bssId)

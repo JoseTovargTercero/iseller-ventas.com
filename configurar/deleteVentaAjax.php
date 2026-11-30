@@ -82,11 +82,13 @@ try {
     $stmtArticulos->bind_param("i", $orderId);
     $stmtArticulos->execute();
     $resultArticulos = $stmtArticulos->get_result();
+    $sucursalesAfectadas = [];
 
     while ($rowArticulo = $resultArticulos->fetch_assoc()) {
         $productId = $rowArticulo['product_id'];
         $cantidad = $rowArticulo['quantity'];
         $id_sucursal = $rowArticulo["id_sucursal"];
+        $sucursalesAfectadas[(int)$id_sucursal] = true;
 
         $canal = canal_devolver($conexion, (int) $productId, (int) $id_sucursal, (int) $bss_id, (float) $cantidad, (int) $orderId, (int) ($_SESSION['id'] ?? 0));
         if (!empty($canal['error'])) {
@@ -165,6 +167,12 @@ try {
     }
 
     $stmtArticulos->close();
+
+    // Igual que al cargar una compra: el stock devuelto primero cubre el
+    // stock pendiente del producto/sucursal antes de volver a la existencia.
+    foreach (array_keys($sucursalesAfectadas) as $sucursalAfectada) {
+        sp_sincronizar($conexion, (int)$bssId, null, (int)$sucursalAfectada);
+    }
 
 
     // Eliminar el desglose de pago fraccionado asociado (si existe)

@@ -209,6 +209,10 @@ function devolverStock($conexion, int $ordenId, int $bssId, int $sucursalId): vo
     $stmtIdStock->close();
     $stmtSumarMayor->close();
     $stmtSumar->close();
+
+    // El stock devuelto primero cubre el stock pendiente (ventas sin existencia),
+    // igual que se hace al sumar una compra al inventario.
+    sp_sincronizar($conexion, $bssId, null, $sucursalId);
 }
 
 function sumarStock($stmt, int $productoId, float $cantidad, int $sucursalId, int $bssId): void
