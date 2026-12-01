@@ -182,6 +182,54 @@ function sp_asegurar_todo($conexion): bool
 }
 
 /**
+ * Agrega la entrada de menú del módulo de stock pendiente.
+ * La categoría se toma de otro módulo de inventario para no duplicar
+ * categorías si la instalación usa "stock", "Inventario" u otro nombre.
+ */
+function sp_asegurar_menu($conexion): bool
+{
+    static $listo = null;
+    if ($listo !== null) {
+        return $listo;
+    }
+
+    $categoria = 'stock';
+    foreach (['valor_stock.php', 'ajustes_stock.php', 'productos.php', 'nuevaCompra.php'] as $dir) {
+        $stmt = $conexion->prepare(
+            "SELECT categoria FROM menu
+              WHERE dir = ? AND categoria IS NOT NULL AND categoria <> ''
+              LIMIT 1"
+        );
+        if (!$stmt) {
+            continue;
+        }
+        $stmt->bind_param('s', $dir);
+        $stmt->execute();
+        $fila = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+        if ($fila && trim((string) $fila['categoria']) !== '') {
+            $categoria = (string) $fila['categoria'];
+            break;
+        }
+    }
+
+    $stmt = $conexion->prepare(
+        "INSERT INTO menu (categoria, nombre, dir, icono, admin)
+         SELECT ?, 'Stock pendiente', 'stock_pendiente.php', 'alert-circle-outline', 0
+         FROM DUAL
+         WHERE NOT EXISTS (SELECT 1 FROM menu WHERE dir = 'stock_pendiente.php')"
+    );
+    if (!$stmt) {
+        return $listo = false;
+    }
+    $stmt->bind_param('s', $categoria);
+    $ok = $stmt->execute();
+    $stmt->close();
+
+    return $listo = (bool) $ok;
+}
+
+/**
  * Descuenta el stock pendiente contra la existencia disponible.
  *
  * Se usa como respaldo cuando el hosting no permite triggers y también antes
