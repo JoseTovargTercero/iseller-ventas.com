@@ -662,7 +662,7 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
                 <div class="panel-header">
                   <div>
                     <h6><ion-icon name="receipt-outline" style="margin-right:8px;font-size:16px;color:var(--dash-mint);"></ion-icon>Listado de ventas</h6>
-                    <small style="color:var(--dash-text-muted);font-size:11px;">Los créditos otorgados se visualizarán en la lista; sin embargo, no serán considerados en la totalización hasta su cancelación.</small>
+                    <small style="color:var(--dash-text-muted);font-size:11px;">Los créditos otorgados se visualizan en la lista, pero no se suman a los totales.</small>
                   </div>
                   <input type="date" class="dash-date-input" name="fechaSolic" id="fechaSolic"
                     <?= $mostrarGrupo ? 'disabled title="Filtrado por grupo de movimiento"' : '' ?>>

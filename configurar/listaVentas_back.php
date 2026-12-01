@@ -211,6 +211,17 @@ if ($extraCond != '' && isset($input['usuario']) && $input['usuario'] != 'todos'
     $user_cond = " AND o.usuario = $usuario";
 }
 
+// Los créditos pagados ya no son ventas nuevas del período: la orden se movió
+// a la fecha de pago, pero se excluye de la totalización. La fila sigue
+// visible en el listado; solo no suma en los paneles de totales.
+$sinCreditoPagado = " AND NOT EXISTS (
+    SELECT 1
+      FROM creditos c
+     WHERE c.order_id = o.id
+       AND c.bss_id = o.bss_id
+       AND c.estado = '1'
+)";
+
 // Determinar periodo de tiempo. Se filtra siempre por la fecha real de la venta
 // (orden.created); no por modified/fecha/semana para que todos los reportes cuadren.
 // Se usa un rango semiabierto (>= inicio AND < fin) en vez de DATE()/DATE_FORMAT():
@@ -288,7 +299,7 @@ $totalesPorStatusTipo = [];
 $sqlTotalesPago = "
     SELECT o.status, o.tipoPago, SUM(o.total_price) as sum_usd, SUM(o.total_price_bs) as sum_bs, SUM(o.total_price_cop) as sum_cop
     FROM orden o
-    WHERE $filtroPeriodo AND o.status IN ('1', '4') AND o.bss_id = '$bss_id' $extraCond $user_cond
+    WHERE $filtroPeriodo AND o.status IN ('1', '4') AND o.bss_id = '$bss_id' $extraCond $user_cond $sinCreditoPagado
     GROUP BY o.status, o.tipoPago
 ";
 $resultTotales = $conexion->query($sqlTotalesPago);
@@ -345,7 +356,7 @@ $sqlFracciones = "
         SUM(f.dolares) AS dolares
     FROM fracciones f
     INNER JOIN orden o ON o.id = f.id_order
-    WHERE $filtroPeriodo AND o.status IN ('1', '4') AND o.tipoPago = 8 AND o.bss_id = '$bss_id' $extraCond $user_cond
+    WHERE $filtroPeriodo AND o.status IN ('1', '4') AND o.tipoPago = 8 AND o.bss_id = '$bss_id' $extraCond $user_cond $sinCreditoPagado
 ";
 $resFracciones = $conexion->query($sqlFracciones);
 if ($resFracciones && ($rowFrac = $resFracciones->fetch_assoc())) {
@@ -382,7 +393,7 @@ $sqlGananciasTipo = "
            SUM(oa.precio * oa.quantity) AS costo_dolar
     FROM orden o
     JOIN orden_articulos oa ON oa.order_id = o.id
-    WHERE $filtroPeriodo AND o.status IN ('1', '4') AND o.bss_id = '$bss_id' $extraCond $user_cond
+    WHERE $filtroPeriodo AND o.status IN ('1', '4') AND o.bss_id = '$bss_id' $extraCond $user_cond $sinCreditoPagado
     GROUP BY o.status, o.tipoPago
 ";
 $resGananciasTipo = $conexion->query($sqlGananciasTipo);
@@ -433,7 +444,7 @@ $sqlFraccionadoMoneda = "
            COALESCE(SUM(oa.precio * oa.quantity), 0) as costo_dolar
     FROM orden o
     LEFT JOIN orden_articulos oa ON oa.order_id = o.id
-    WHERE $filtroPeriodo AND o.status IN ('1', '4') AND o.tipoPago = 8 AND o.bss_id = '$bss_id' $extraCond $user_cond
+    WHERE $filtroPeriodo AND o.status IN ('1', '4') AND o.tipoPago = 8 AND o.bss_id = '$bss_id' $extraCond $user_cond $sinCreditoPagado
     GROUP BY o.id, o.total_price, o.total_price_bs, o.total_price_cop
 ";
 
@@ -454,7 +465,7 @@ if ($ordenesFraccionadas) {
                SUM(f.dolares) AS frac_usd
         FROM fracciones f
         INNER JOIN orden o ON o.id = f.id_order
-        WHERE $filtroPeriodo AND o.status IN ('1', '4') AND o.tipoPago = 8 AND o.bss_id = '$bss_id' $extraCond $user_cond
+        WHERE $filtroPeriodo AND o.status IN ('1', '4') AND o.tipoPago = 8 AND o.bss_id = '$bss_id' $extraCond $user_cond $sinCreditoPagado
         GROUP BY f.id_order
     ");
     if ($resFraccionesOrden) {

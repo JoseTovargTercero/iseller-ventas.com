@@ -281,7 +281,15 @@ ORDER BY total DESC
         SELECT 
             o.total_price, 
             o.created,
-            COALESCE(SUM(oa.precio * oa.quantity), 0) AS costo_total
+            o.id_pedido,
+            COALESCE(SUM(oa.precio * oa.quantity), 0) AS costo_total,
+            EXISTS (
+                SELECT 1
+                  FROM creditos c
+                 WHERE c.order_id = o.id
+                   AND c.bss_id = o.bss_id
+                   AND c.estado = '1'
+            ) AS credito_pagado
         FROM orden o
         LEFT JOIN orden_articulos oa ON o.id = oa.order_id
         WHERE DATE_FORMAT(o.created, '%Y-%m') IN ('$mes', '$mes_ant')
@@ -297,15 +305,28 @@ ORDER BY total DESC
       while ($row = $res->fetch_assoc()) {
         $precio = (float)$row['total_price'];
         $costo = (float)$row['costo_total'];
+        $esCreditoPagado = (int)($row['credito_pagado'] ?? 0) === 1;
 
+        // Un crédito pagado se mueve a la fecha de pago (created), pero para los
+        // reportes de semana/mes pertenece a la fecha en que se hizo la venta.
+        // El POS guarda esa fecha en el timestamp inicial de id_pedido.
         $tsVenta = strtotime((string)$row['created']);
+        if ($esCreditoPagado && !empty($row['id_pedido']) && preg_match('/^(\d{10,13})/', (string)$row['id_pedido'], $mId)) {
+          $tsOriginal = strlen($mId[1]) > 10 ? (int)($mId[1] / 1000) : (int)$mId[1];
+          if ($tsOriginal > 0) {
+            $tsVenta = $tsOriginal;
+          }
+        }
+
         $mod = date('Y-m-d', $tsVenta);
         $sem = date('o-W', $tsVenta);
         $fec = date('Y-m', $tsVenta);
         $diaN = (int)date('N', $tsVenta);
 
         // Evaluaciones Diarias
-        if ($mod === $hoy) {
+        // Un crédito pagado no es una venta nueva del día: la orden se marca
+        // como pagada y se mueve a la fecha de pago. Se excluye del KPI diario.
+        if ($mod === $hoy && !$esCreditoPagado) {
           $ventas['hoy'] += $precio;
           $ventas['gananciasDia'] += ($precio - $costo);
         }

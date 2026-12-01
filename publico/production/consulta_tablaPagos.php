@@ -67,38 +67,70 @@ if (!empty($estado) && in_array($estado, ['ACTIVO', 'ANULADO'])) {
     $where .= " AND g.estado = '$est_esc'";
 }
 
-$sql = "SELECT g.id, g.codigo, g.fecha, g.concepto, g.tipo, g.frecuencia,
-               g.moneda, g.monto, g.monto_usd, g.estado, g.observacion,
-               gc.nombre AS categoria_nombre, u.nombre AS usuario_nombre
-        FROM gastos g
-        LEFT JOIN gastos_categorias gc ON g.categoria_id = gc.id
-        LEFT JOIN usuarios u ON g.usuario_id = u.id
-        WHERE $where
-        ORDER BY g.fecha DESC, g.id DESC";
+// ── Paginación ──────────────────────────────────────────────────────
+$page = max(1, (int) ($_POST['page'] ?? 1));
+$per_page = (int) ($_POST['per_page'] ?? 10);
+if ($per_page < 1 || $per_page > 100) {
+    $per_page = 10;
+}
+$offset = ($page - 1) * $per_page;
 
-$result = $conexion->query($sql);
-if (!$result) {
+$selectCampos = "g.id, g.codigo, g.fecha, g.concepto, g.tipo, g.frecuencia,
+                 g.moneda, g.monto, g.monto_usd, g.estado, g.observacion,
+                 gc.nombre AS categoria_nombre, u.nombre AS usuario_nombre";
+$fromJoin = "FROM gastos g
+             LEFT JOIN gastos_categorias gc ON g.categoria_id = gc.id
+             LEFT JOIN usuarios u ON g.usuario_id = u.id";
+// Los gastos de Personal se muestran agrupados en una sola fila.
+$noPersonal = "NOT (LOWER(TRIM(COALESCE(gc.nombre, ''))) = 'personal')";
+
+// Total de gastos normales (sin el grupo Personal) para calcular páginas.
+$sqlCount = "SELECT COUNT(*) AS total $fromJoin WHERE $where AND $noPersonal";
+$resCount = $conexion->query($sqlCount);
+if (!$resCount) {
     echo 'Error al consultar gastos';
     exit;
 }
+$totalOtras = (int) $resCount->fetch_assoc()['total'];
+$totalPages = max(1, (int) ceil($totalOtras / $per_page));
+if ($page > $totalPages) {
+    $page = $totalPages;
+    $offset = ($page - 1) * $per_page;
+}
 
-if ($result->num_rows === 0) {
+// Gastos de Personal (se consultan completos para el resumen agrupado).
+$personal = [];
+$sqlPersonal = "SELECT $selectCampos $fromJoin
+                WHERE $where AND LOWER(TRIM(COALESCE(gc.nombre, ''))) = 'personal'
+                ORDER BY g.fecha DESC, g.id DESC";
+$resPersonal = $conexion->query($sqlPersonal);
+if ($resPersonal) {
+    while ($fila = $resPersonal->fetch_assoc()) {
+        $personal[] = $fila;
+    }
+}
+
+// Gastos normales de la página actual.
+$otras = [];
+$sqlOtras = "SELECT $selectCampos $fromJoin
+             WHERE $where AND $noPersonal
+             ORDER BY g.fecha DESC, g.id DESC
+             LIMIT $per_page OFFSET $offset";
+$resOtras = $conexion->query($sqlOtras);
+if (!$resOtras) {
+    echo 'Error al consultar gastos';
+    exit;
+}
+while ($fila = $resOtras->fetch_assoc()) {
+    $otras[] = $fila;
+}
+
+if (count($personal) === 0 && $totalOtras === 0) {
     echo '<div style="text-align:center;padding:40px 0;color:var(--dash-text-muted);font-size:13px;">No se encontraron gastos para los filtros aplicados</div>';
     exit;
 }
 
 $tipo_labels = ['FIJO' => 'Fijo', 'VARIABLE' => 'Variable'];
-
-// Agrupar los gastos de categoría "Personal" en una sola fila
-$personal = [];
-$otras    = [];
-while ($fila = $result->fetch_assoc()) {
-    if (strcasecmp(trim($fila['categoria_nombre'] ?? ''), 'Personal') === 0) {
-        $personal[] = $fila;
-    } else {
-        $otras[] = $fila;
-    }
-}
 
 $personal_total   = 0.0;
 $personal_activos = 0;
@@ -119,7 +151,7 @@ foreach ($personal as $fila) {
     ];
 }
 
-echo '<table id="datatable-responsive" class="table table-striped table-bordered" style="width:100%">
+echo '<table id="tabla-gastos" class="table table-striped table-bordered" style="width:100%">
 <thead>
 <tr class="headings">
 <th style="padding:10px !important; width:3%">#</th>
@@ -138,7 +170,8 @@ echo '<table id="datatable-responsive" class="table table-striped table-bordered
 
 $count = 0;
 
-if (count($personal) > 0) {
+// El resumen de Personal se muestra en la primera página.
+if ($page === 1 && count($personal) > 0) {
     $personal_json = htmlspecialchars(json_encode($personal_detalle, JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8');
     echo '<tr data-personal=\'' . $personal_json . '\' style="background:rgba(91,156,245,.05);">'
         . '<td>—</td>'
@@ -157,6 +190,7 @@ if (count($personal) > 0) {
 
 foreach ($otras as $fila) {
     $count++;
+    $numero = $offset + $count;
     $monto_formateado = number_format($fila['monto'], 2, ',', '.');
 
     $badge_tipo = $fila['tipo'] === 'FIJO'
@@ -190,7 +224,7 @@ foreach ($otras as $fila) {
     ], JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8');
 
     echo '<tr data-detalle=\'' . $detalle_json . '\'>'
-        . '<td>' . $count . '</td>'
+        . '<td>' . $numero . '</td>'
         . '<td><strong>' . htmlspecialchars($fila['codigo']) . '</strong></td>'
         . '<td>' . htmlspecialchars($fila['fecha']) . '</td>'
         . '<td>' . htmlspecialchars($fila['concepto']) . '</td>'
@@ -204,3 +238,49 @@ foreach ($otras as $fila) {
 }
 
 echo '</tbody></table>';
+
+// ── Controles de paginación ─────────────────────────────────────────
+echo '<div class="gastos-paginacion">';
+echo '<div class="gastos-paginacion-info">';
+if ($totalOtras > 0) {
+    $desde = $offset + 1;
+    $hasta = min($offset + $per_page, $totalOtras);
+    $sufijoPersonal = ($page === 1 && count($personal) > 0) ? ' (+ grupo Personal)' : '';
+    echo 'Mostrando ' . $desde . '–' . $hasta . ' de ' . $totalOtras . ' gasto' . ($totalOtras === 1 ? '' : 's') . $sufijoPersonal;
+} elseif (count($personal) > 0) {
+    echo 'Grupo Personal: ' . count($personal) . ' registro' . (count($personal) === 1 ? '' : 's');
+} else {
+    echo 'Sin gastos';
+}
+echo '</div>';
+
+if ($totalPages > 1) {
+    echo '<div class="gastos-paginacion-botones">';
+    echo '<button type="button" class="gp-btn" onclick="cambiarPaginaGastos(' . ($page - 1) . ')" ' . ($page <= 1 ? 'disabled' : '') . ' aria-label="Anterior">‹</button>';
+
+    $inicio = max(1, $page - 2);
+    $fin = min($totalPages, $page + 2);
+
+    if ($inicio > 1) {
+        echo '<button type="button" class="gp-btn" onclick="cambiarPaginaGastos(1)">1</button>';
+        if ($inicio > 2) {
+            echo '<span class="gp-ellipsis">…</span>';
+        }
+    }
+
+    for ($p = $inicio; $p <= $fin; $p++) {
+        $activo = ($p === $page) ? ' active' : '';
+        echo '<button type="button" class="gp-btn' . $activo . '" onclick="cambiarPaginaGastos(' . $p . ')">' . $p . '</button>';
+    }
+
+    if ($fin < $totalPages) {
+        if ($fin < $totalPages - 1) {
+            echo '<span class="gp-ellipsis">…</span>';
+        }
+        echo '<button type="button" class="gp-btn" onclick="cambiarPaginaGastos(' . $totalPages . ')">' . $totalPages . '</button>';
+    }
+
+    echo '<button type="button" class="gp-btn" onclick="cambiarPaginaGastos(' . ($page + 1) . ')" ' . ($page >= $totalPages ? 'disabled' : '') . ' aria-label="Siguiente">›</button>';
+    echo '</div>';
+}
+echo '</div>';

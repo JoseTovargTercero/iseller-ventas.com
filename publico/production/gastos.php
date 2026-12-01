@@ -272,6 +272,8 @@ if ($cat_stmt) {
 
         .panel-header {
             display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
             justify-content: space-between;
             align-items: center;
             padding: 18px 22px 14px;
@@ -308,6 +310,31 @@ if ($cat_stmt) {
             font-size: 12px;
             color: var(--dash-text-muted);
             font-weight: 500;
+        }
+
+        .filter-select {
+            background-color: var(--dash-bg);
+            background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%238892a0' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M2 5l6 6 6-6'/%3e%3c/svg%3e");
+            background-repeat: no-repeat;
+            background-position: right 8px center;
+            background-size: 12px 10px;
+            border: 1px solid var(--dash-border);
+            color: var(--dash-text);
+            border-radius: 6px;
+            padding: 5px 28px 5px 10px;
+            font-size: 12px;
+            font-weight: 500;
+            cursor: pointer;
+            outline: none;
+            -webkit-appearance: none;
+            -moz-appearance: none;
+            appearance: none;
+            transition: border-color .2s ease, box-shadow .2s ease;
+        }
+
+        .filter-select:focus {
+            border-color: var(--dash-mint);
+            box-shadow: 0 0 0 2px rgba(45, 212, 160, .12);
         }
 
         .btn-period {
@@ -368,6 +395,67 @@ if ($cat_stmt) {
             padding: 12px 14px;
             color: var(--dash-text);
             vertical-align: middle;
+        }
+
+        /* ── Paginación de la tabla de gastos ── */
+        .gastos-paginacion {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            flex-wrap: wrap;
+            padding: 14px 6px 4px;
+            border-top: 1px solid var(--dash-border);
+            margin-top: 4px;
+        }
+
+        .gastos-paginacion-info {
+            font-size: 12px;
+            color: var(--dash-text-muted);
+        }
+
+        .gastos-paginacion-botones {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            flex-wrap: wrap;
+        }
+
+        .gp-btn {
+            min-width: 30px;
+            height: 30px;
+            padding: 0 8px;
+            border: 1px solid var(--dash-border);
+            border-radius: 6px;
+            background: transparent;
+            color: var(--dash-text-muted);
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all .2s ease;
+        }
+
+        .gp-btn:hover:not(:disabled) {
+            border-color: var(--dash-mint);
+            color: var(--dash-mint);
+            background: rgba(45, 212, 160, .06);
+        }
+
+        .gp-btn.active {
+            background: var(--dash-mint);
+            border-color: var(--dash-mint);
+            color: #fff;
+        }
+
+        .gp-btn:disabled {
+            opacity: .35;
+            cursor: default;
+        }
+
+        .gp-ellipsis {
+            padding: 0 2px;
+            color: var(--dash-text-muted);
+            font-size: 12px;
         }
 
         .badge-activo {
@@ -591,24 +679,6 @@ if ($cat_stmt) {
                         <p>Consulta y registro de gastos</p>
                     </div>
                     <div class="dash-header-actions">
-                        <?php if ($nivelUsuario == 1 && count($sucursales) > 0): ?>
-                            <select id="filterSucursal" onchange="cambiarSucursal()" style="background:var(--dash-bg);border:1px solid var(--dash-border);color:var(--dash-text);border-radius:8px;padding:8px 12px;font-size:12px;display:none;">
-                                <option value="0">Todas las sucursales</option>
-                            </select>
-                            <script>
-                                (function() {
-                                    var sel = document.getElementById('filterSucursal');
-                                    var data = <?= json_encode($sucursales) ?>;
-                                    data.forEach(function(s) {
-                                        var o = document.createElement('option');
-                                        o.value = s.id;
-                                        o.textContent = s.nombre;
-                                        sel.appendChild(o);
-                                    });
-                                    sel.style.display = '';
-                                })();
-                            </script>
-                        <?php endif; ?>
                         <button class="btn-dash-filter" onclick="mostrarModal()">
                             <ion-icon name="funnel-outline"></ion-icon> Filtros
                         </button>
@@ -723,6 +793,15 @@ if ($cat_stmt) {
                             <button class="btn-period" onclick="filtroRapido('semana', this)">Esta semana</button>
                             <button class="btn-period active" onclick="filtroRapido('mes', this)">Este mes</button>
                             <button class="btn-period" onclick="filtroRapido('anio', this)">Este año</button>
+                            <?php if ($nivelUsuario == 1 && count($sucursales) > 0): ?>
+                                <span class="filter-label" style="margin-left:10px;">Sucursal:</span>
+                                <select id="filterSucursal" class="filter-select" onchange="cambiarSucursal()" aria-label="Filtrar por sucursal">
+                                    <option value="0">Todas las sucursales</option>
+                                    <?php foreach ($sucursales as $suc): ?>
+                                        <option value="<?= (int)$suc['id'] ?>"><?= htmlspecialchars($suc['nombre']) ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            <?php endif; ?>
                         </div>
                     </div>
                     <div class="panel-body" style="padding:0 16px 16px;">
@@ -939,7 +1018,13 @@ if ($cat_stmt) {
             };
         }
 
+        let filtrosGastosActuales = {};
+        let paginaGastosActual = 1;
+        const PER_PAGE_GASTOS = 10;
+
         function cambiarSucursal() {
+            filtrosGastosActuales = {};
+            paginaGastosActual = 1;
             obtener_registros();
         }
 
@@ -953,20 +1038,35 @@ if ($cat_stmt) {
             $('#modal-gasto').modal('show');
         }
 
-        function obtener_registros() {
-            const data = {
-                id_sucursal: getSucursalId()
-            };
+        function cargarTablaGastos() {
+            const data = Object.assign({}, filtrosGastosActuales, {
+                id_sucursal: getSucursalId(),
+                page: paginaGastosActual,
+                per_page: PER_PAGE_GASTOS
+            });
+
             $.ajax({
                     url: 'consulta_tablaPagos.php',
                     type: 'POST',
                     dataType: 'html',
+                    cache: false,
                     data: data
                 })
                 .done(function(resultado) {
                     $('#tablaContenidoPagos').html(resultado);
+                })
+                .fail(function(xhr, status) {
+                    $('#tablaContenidoPagos').html('<div style="text-align:center;padding:40px 0;color:#ef5a6f;font-size:13px;">Error al cargar la tabla: ' + status + '</div>');
                 });
+        }
 
+        function cambiarPaginaGastos(pagina) {
+            paginaGastosActual = Math.max(1, parseInt(pagina, 10) || 1);
+            cargarTablaGastos();
+        }
+
+        function obtener_registros() {
+            cargarTablaGastos();
             actualizarCounts();
             cargarGrafico();
         }
@@ -1100,48 +1200,35 @@ if ($cat_stmt) {
             });
             el.classList.add('active');
 
-            let data = {
-                id_sucursal: getSucursalId()
-            };
+            filtrosGastosActuales = {};
 
             if (periodo === 'hoy') {
                 const hoy = new Date();
                 const hoyStr = hoy.getFullYear() + '-' + String(hoy.getMonth() + 1).padStart(2, '0') + '-' + String(hoy.getDate()).padStart(2, '0');
-                data.fecha_desde = hoyStr;
-                data.fecha_hasta = hoyStr;
+                filtrosGastosActuales.fecha_desde = hoyStr;
+                filtrosGastosActuales.fecha_hasta = hoyStr;
             } else if (periodo === 'semana') {
                 const hoy = new Date();
                 const hoyStr = hoy.getFullYear() + '-' + String(hoy.getMonth() + 1).padStart(2, '0') + '-' + String(hoy.getDate()).padStart(2, '0');
                 const d = new Date(hoy);
                 d.setDate(hoy.getDate() - hoy.getDay() + 1);
-                data.fecha_desde = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-                data.fecha_hasta = hoyStr;
+                filtrosGastosActuales.fecha_desde = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+                filtrosGastosActuales.fecha_hasta = hoyStr;
             } else if (periodo === 'mes') {
                 const hoy = new Date();
                 const yyyy = hoy.getFullYear();
                 const mm = hoy.getMonth();
                 const ultimoDia = new Date(yyyy, mm + 1, 0).getDate();
-                data.fecha_desde = yyyy + '-' + String(mm + 1).padStart(2, '0') + '-01';
-                data.fecha_hasta = yyyy + '-' + String(mm + 1).padStart(2, '0') + '-' + ultimoDia;
+                filtrosGastosActuales.fecha_desde = yyyy + '-' + String(mm + 1).padStart(2, '0') + '-01';
+                filtrosGastosActuales.fecha_hasta = yyyy + '-' + String(mm + 1).padStart(2, '0') + '-' + ultimoDia;
             } else if (periodo === 'anio') {
                 const hoy = new Date();
-                data.fecha_desde = hoy.getFullYear() + '-01-01';
-                data.fecha_hasta = '9999-12-31';
+                filtrosGastosActuales.fecha_desde = hoy.getFullYear() + '-01-01';
+                filtrosGastosActuales.fecha_hasta = '9999-12-31';
             }
 
-            $.ajax({
-                    url: 'consulta_tablaPagos.php',
-                    type: 'POST',
-                    dataType: 'html',
-                    cache: false,
-                    data: data
-                })
-                .done(function(resultado) {
-                    $('#tablaContenidoPagos').html(resultado);
-                })
-                .fail(function(xhr, status, error) {
-                    $('#tablaContenidoPagos').html('<div style="text-align:center;padding:40px 0;color:#ef5a6f;font-size:13px;">Error al cargar: ' + status + '</div>');
-                });
+            paginaGastosActual = 1;
+            cargarTablaGastos();
         }
 
         function mostrarModal() {
@@ -1149,9 +1236,7 @@ if ($cat_stmt) {
         }
 
         function aplicarFiltros() {
-            let data = {
-                id_sucursal: getSucursalId()
-            };
+            filtrosGastosActuales = {};
             const fd = $('#filterFechaDesde').val();
             const fh = $('#filterFechaHasta').val();
             const cat = $('#filterCategoria').val();
@@ -1159,23 +1244,16 @@ if ($cat_stmt) {
             const estado = $('#filterEstado').val();
 
             if (fd && fh) {
-                data.fecha_desde = fd;
-                data.fecha_hasta = fh;
+                filtrosGastosActuales.fecha_desde = fd;
+                filtrosGastosActuales.fecha_hasta = fh;
             }
-            if (cat) data.categoria_id = cat;
-            if (tipo) data.tipo = tipo;
-            if (estado) data.estado = estado;
+            if (cat) filtrosGastosActuales.categoria_id = cat;
+            if (tipo) filtrosGastosActuales.tipo = tipo;
+            if (estado) filtrosGastosActuales.estado = estado;
 
-            $.ajax({
-                    url: 'consulta_tablaPagos.php',
-                    type: 'POST',
-                    dataType: 'html',
-                    data: data
-                })
-                .done(function(resultado) {
-                    $('#tablaContenidoPagos').html(resultado);
-                    $('#modal-filtros').modal('hide');
-                });
+            paginaGastosActual = 1;
+            cargarTablaGastos();
+            $('#modal-filtros').modal('hide');
         }
 
         function actualizarCounts() {
@@ -1280,6 +1358,7 @@ if ($cat_stmt) {
                             title: 'Gasto registrado: ' + resp.codigo
                         });
                         $('#modal-gasto').modal('hide');
+                        paginaGastosActual = 1;
                         obtener_registros();
                     } else {
                         Toast.fire({

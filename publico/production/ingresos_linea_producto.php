@@ -95,6 +95,13 @@ $topnav = topnav();
             color: #fff;
         }
 
+        .btn-lp:disabled {
+            opacity: .45;
+            cursor: not-allowed;
+            transform: none;
+            box-shadow: none;
+        }
+
         /* Filtros */
         .lp-filters {
             background: var(--dash-card);
@@ -652,6 +659,11 @@ $topnav = topnav();
                             <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67" />
                         </svg>
                     </button>
+
+                    <button type="button" class="btn-lp" id="btnExportarLinea" disabled title="Exportar la venta de la línea a XLSX">
+                        <ion-icon name="download-outline"></ion-icon>
+                        Exportar XLSX
+                    </button>
                 </div>
 
                 <div class="section-label">
@@ -826,9 +838,11 @@ $topnav = topnav();
         function actualizarBotones() {
             const btnEditar = $id('btnEditarLinea');
             const btnEliminar = $id('btnEliminarLinea');
+            const btnExportar = $id('btnExportarLinea');
             const hay = !!lineaSeleccionada();
             if (btnEditar) btnEditar.disabled = !hay || !PUEDE_EDITAR;
             if (btnEliminar) btnEliminar.disabled = !hay || !PUEDE_EDITAR;
+            if (btnExportar) btnExportar.disabled = !hay;
         }
 
         /* ---------- Catálogo de productos ---------- */
@@ -955,8 +969,45 @@ $topnav = topnav();
             }).join('');
         }
 
-        async function cargarResumen() {
+        function exportarLinea() {
             const linea = lineaSeleccionada();
+            if (!linea) {
+                Toast.fire({ icon: 'error', title: 'Seleccione una línea de producto' });
+                return;
+            }
+
+            const desde = $id('fechaDesde').value;
+            const hasta = $id('fechaHasta').value;
+            if (!desde || !hasta) {
+                Toast.fire({ icon: 'error', title: 'Seleccione el período' });
+                return;
+            }
+            if (desde > hasta) {
+                Toast.fire({ icon: 'error', title: 'La fecha inicial no puede ser mayor que la final' });
+                return;
+            }
+
+            const params = new URLSearchParams({
+                accion: 'exportar',
+                linea_id: linea.id,
+                desde: desde,
+                hasta: hasta
+            });
+
+            const selSuc = $id('selSucursal');
+            if (selSuc && selSuc.value && selSuc.value !== '0') {
+                params.append('sucursal', selSuc.value);
+            }
+
+            const enlace = document.createElement('a');
+            enlace.href = API + '?' + params.toString();
+            enlace.style.display = 'none';
+            document.body.appendChild(enlace);
+            enlace.click();
+            enlace.remove();
+        }
+
+        async function cargarResumen() {            const linea = lineaSeleccionada();
             const btnRef = $id('btnRefresh');
 
             if (!linea) {
@@ -1124,6 +1175,9 @@ $topnav = topnav();
             await cargarLineas();
             await cargarResumen();
         });
+
+        const btnExportar = $id('btnExportarLinea');
+        if (btnExportar) btnExportar.addEventListener('click', exportarLinea);
 
         if (PUEDE_EDITAR) {
             $id('btnNuevaLinea').addEventListener('click', () => abrirModal(null));
