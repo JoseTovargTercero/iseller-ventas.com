@@ -8,6 +8,9 @@
 date_default_timezone_set('America/Caracas');
 
 require_once __DIR__ . '/configuracion.php';
+require_once __DIR__ . '/_deducciones.php';
+
+ded_asegurar_tabla($conexion);
 
 $log_dir  = __DIR__ . '/../logs';
 $log_file = $log_dir . '/cron_recurrentes_' . date('Y-m') . '.log';
@@ -145,6 +148,22 @@ while ($neg = $negocios->fetch_assoc()) {
         $suc_regla = (int) $regla['id_sucursal'];
         list($monto_est, $tasa, $monto_usd) = calcularMontoUSD($regla, $dolarBolivar, $pesoDolar);
 
+        // Si la regla pertenece a un empleado, sus deducciones semanales se
+        // descuentan del pago antes de registrar el gasto.
+        $empleadoNominaId = 0;
+        $stmtEmp = $conexion->prepare(
+            "SELECT id FROM empleados WHERE recurrente_id = ? AND bss_id = ? LIMIT 1"
+        );
+        if ($stmtEmp) {
+            $stmtEmp->bind_param('ii', $regla['id'], $bss_id);
+            $stmtEmp->execute();
+            $filaEmp = $stmtEmp->get_result()->fetch_assoc();
+            $stmtEmp->close();
+            if ($filaEmp) {
+                $empleadoNominaId = (int) $filaEmp['id'];
+            }
+        }
+
         cron_log("  Regla #{$regla['id']} \"{$regla['concepto']}\" freq={$frecuencia} dia_ej={$dia_ej} moneda={$regla['moneda']} monto={$monto_est} sucursal={$suc_regla}");
 
         if ($frecuencia === 'SEMANAL') {
@@ -163,10 +182,27 @@ while ($neg = $negocios->fetch_assoc()) {
                 $chk->close();
 
                 $semana_gasto = date('Y-W', strtotime($fecha_str));
+                $ajusteNomina = ded_aplicar_a_nomina(
+                    $conexion,
+                    $bss_id,
+                    $empleadoNominaId,
+                    $semana_gasto,
+                    (string) $regla['moneda'],
+                    (float) $monto_est,
+                    (float) $monto_usd,
+                    (float) $tasa,
+                    (string) ($regla['observacion'] ?? '')
+                );
+                $reglaGasto = $regla;
+                $reglaGasto['observacion'] = $ajusteNomina['observacion'];
                 $codigo = obtenerSiguienteCodigo($conexion, $bss_id);
-                if (insertarGasto($conexion, $codigo, $fecha_str, $semana_gasto, $mes_actual, $regla, $cat_id, $usuario_id, $suc_regla, $bss_id, $monto_est, $tasa, $monto_usd)) {
+                if (insertarGasto($conexion, $codigo, $fecha_str, $semana_gasto, $mes_actual, $reglaGasto, $cat_id, $usuario_id, $suc_regla, $bss_id, $ajusteNomina['monto_est'], $tasa, $ajusteNomina['monto_usd'])) {
+                    if ($empleadoNominaId > 0 && $ajusteNomina['deduccion'] > 0) {
+                        ded_eliminar_semana($conexion, $bss_id, $empleadoNominaId, $semana_gasto);
+                        cron_log("    Deducción aplicada: \${$ajusteNomina['deduccion']} ({$ajusteNomina['registros']} registros)");
+                    }
                     $aplicados_neg++;
-                    cron_log("    OK {$codigo} fecha={$fecha_str} monto_usd=\${$monto_usd}");
+                    cron_log("    OK {$codigo} fecha={$fecha_str} monto_usd=\${$ajusteNomina['monto_usd']}");
                 } else {
                     cron_log("    FAIL insert {$regla['concepto']} fecha={$fecha_str}");
                 }
@@ -218,9 +254,26 @@ while ($neg = $negocios->fetch_assoc()) {
 
             $codigo = obtenerSiguienteCodigo($conexion, $bss_id);
             $semana_gasto = date('Y-W', strtotime($fecha_gasto));
-            if (insertarGasto($conexion, $codigo, $fecha_gasto, $semana_gasto, $mes_actual, $regla, $cat_id, $usuario_id, $suc_regla, $bss_id, $monto_est, $tasa, $monto_usd)) {
+            $ajusteNomina = ded_aplicar_a_nomina(
+                $conexion,
+                $bss_id,
+                $empleadoNominaId,
+                $semana_gasto,
+                (string) $regla['moneda'],
+                (float) $monto_est,
+                (float) $monto_usd,
+                (float) $tasa,
+                (string) ($regla['observacion'] ?? '')
+            );
+            $reglaGasto = $regla;
+            $reglaGasto['observacion'] = $ajusteNomina['observacion'];
+            if (insertarGasto($conexion, $codigo, $fecha_gasto, $semana_gasto, $mes_actual, $reglaGasto, $cat_id, $usuario_id, $suc_regla, $bss_id, $ajusteNomina['monto_est'], $tasa, $ajusteNomina['monto_usd'])) {
+                if ($empleadoNominaId > 0 && $ajusteNomina['deduccion'] > 0) {
+                    ded_eliminar_semana($conexion, $bss_id, $empleadoNominaId, $semana_gasto);
+                    cron_log("    Deducción aplicada: \${$ajusteNomina['deduccion']} ({$ajusteNomina['registros']} registros)");
+                }
                 $aplicados_neg++;
-                cron_log("    OK {$codigo} fecha={$fecha_gasto} monto_usd=\${$monto_usd}");
+                cron_log("    OK {$codigo} fecha={$fecha_gasto} monto_usd=\${$ajusteNomina['monto_usd']}");
             } else {
                 cron_log("    FAIL insert {$regla['concepto']} fecha={$fecha_gasto}");
             }

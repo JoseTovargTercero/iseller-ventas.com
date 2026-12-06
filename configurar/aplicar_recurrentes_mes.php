@@ -3,6 +3,9 @@ require_once('configuracion.php');
 require_once('session.php');
 require_once('_tasas_cambio.php');
 require_once('_resumen_mensual.php');
+require_once('_deducciones.php');
+
+ded_asegurar_tabla($conexion);
 
 header('Content-Type: application/json');
 
@@ -110,6 +113,22 @@ while ($regla = $reglas->fetch_assoc()) {
     $cat_id = $regla['categoria_id'] ?? null;
     list($monto_est, $tasa, $monto_usd) = calcularMontoUSD($regla, $dolarBolivar, $pesoDolar);
 
+    // Si la regla es el pago de un empleado, se descuentan sus deducciones
+    // de la semana antes de registrar el gasto.
+    $empleadoNominaId = 0;
+    $stmtEmp = $conexion->prepare(
+        "SELECT id FROM empleados WHERE recurrente_id = ? AND bss_id = ? LIMIT 1"
+    );
+    if ($stmtEmp) {
+        $stmtEmp->bind_param('ii', $regla['id'], $bss_id);
+        $stmtEmp->execute();
+        $filaEmp = $stmtEmp->get_result()->fetch_assoc();
+        $stmtEmp->close();
+        if ($filaEmp) {
+            $empleadoNominaId = (int) $filaEmp['id'];
+        }
+    }
+
     if ($frecuencia === 'SEMANAL') {
         $fechas_pendientes = [];
         for ($d = 1; $d <= $ultimo_dia_mes; $d++) {
@@ -135,7 +154,23 @@ while ($regla = $reglas->fetch_assoc()) {
             $semana_gasto = date('Y-W', strtotime($fecha_gasto));
             $codigo = obtenerSiguienteCodigo($conexion, $bss_id);
             $suc_gasto = $id_sucursal > 0 ? $id_sucursal : $regla['id_sucursal'];
-            if (insertarGasto($conexion, $codigo, $fecha_gasto, $semana_gasto, $mes_actual, $regla, $cat_id, $usuario_id, $suc_gasto, $bss_id, $monto_est, $tasa, $monto_usd)) {
+            $ajusteNomina = ded_aplicar_a_nomina(
+                $conexion,
+                $bss_id,
+                $empleadoNominaId,
+                $semana_gasto,
+                (string) $regla['moneda'],
+                (float) $monto_est,
+                (float) $monto_usd,
+                (float) $tasa,
+                (string) ($regla['observacion'] ?? '')
+            );
+            $reglaGasto = $regla;
+            $reglaGasto['observacion'] = $ajusteNomina['observacion'];
+            if (insertarGasto($conexion, $codigo, $fecha_gasto, $semana_gasto, $mes_actual, $reglaGasto, $cat_id, $usuario_id, $suc_gasto, $bss_id, $ajusteNomina['monto_est'], $tasa, $ajusteNomina['monto_usd'])) {
+                if ($empleadoNominaId > 0 && $ajusteNomina['deduccion'] > 0) {
+                    ded_eliminar_semana($conexion, $bss_id, $empleadoNominaId, $semana_gasto);
+                }
                 $aplicados++;
             }
         }
@@ -187,7 +222,23 @@ while ($regla = $reglas->fetch_assoc()) {
         $codigo = obtenerSiguienteCodigo($conexion, $bss_id);
         $semana_gasto = date('Y-W', strtotime($fecha_gasto));
         $suc_gasto = $id_sucursal > 0 ? $id_sucursal : $regla['id_sucursal'];
-        if (insertarGasto($conexion, $codigo, $fecha_gasto, $semana_gasto, $mes_actual, $regla, $cat_id, $usuario_id, $suc_gasto, $bss_id, $monto_est, $tasa, $monto_usd)) {
+        $ajusteNomina = ded_aplicar_a_nomina(
+            $conexion,
+            $bss_id,
+            $empleadoNominaId,
+            $semana_gasto,
+            (string) $regla['moneda'],
+            (float) $monto_est,
+            (float) $monto_usd,
+            (float) $tasa,
+            (string) ($regla['observacion'] ?? '')
+        );
+        $reglaGasto = $regla;
+        $reglaGasto['observacion'] = $ajusteNomina['observacion'];
+        if (insertarGasto($conexion, $codigo, $fecha_gasto, $semana_gasto, $mes_actual, $reglaGasto, $cat_id, $usuario_id, $suc_gasto, $bss_id, $ajusteNomina['monto_est'], $tasa, $ajusteNomina['monto_usd'])) {
+            if ($empleadoNominaId > 0 && $ajusteNomina['deduccion'] > 0) {
+                ded_eliminar_semana($conexion, $bss_id, $empleadoNominaId, $semana_gasto);
+            }
             $aplicados++;
         }
     }
