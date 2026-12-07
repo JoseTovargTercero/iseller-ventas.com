@@ -11,6 +11,8 @@ if ($_SESSION['nivel'] != 1 && $_SESSION['nivel'] != 2) {
 $idProducto  = intval($_GET['id'] ?? 0);
 $desde       = $_GET['desde'] ?? date('Y-m-01');
 $hasta       = $_GET['hasta'] ?? date('Y-m-d');
+$horaDesde   = trim((string) ($_GET['hora_desde'] ?? ''));
+$horaHasta   = trim((string) ($_GET['hora_hasta'] ?? ''));
 $sucursalId  = max(0, intval($_GET['sucursal'] ?? 0));
 $usuarioId   = max(0, intval($_GET['usuario'] ?? 0));
 $bss_id      = $_SESSION['bss_id'];
@@ -33,6 +35,44 @@ if ($desde > $hasta) {
     [$desde, $hasta] = [$hasta, $desde];
 }
 
+/**
+ * Normaliza una hora HH:MM o HH:MM:SS. Devuelve '' cuando no se indicó
+ * una hora válida; en ese caso se usa el día completo.
+ */
+function ficha_normalizar_hora(string $hora, bool $esFin): string
+{
+    $hora = trim($hora);
+    if ($hora === '') {
+        return '';
+    }
+
+    if (!preg_match('/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/', $hora, $m)) {
+        return '';
+    }
+
+    $h = (int) $m[1];
+    $i = (int) $m[2];
+    $s = isset($m[3]) && $m[3] !== '' ? (int) $m[3] : ($esFin ? 59 : 0);
+
+    if ($h > 23 || $i > 59 || $s > 59) {
+        return '';
+    }
+
+    return sprintf('%02d:%02d:%02d', $h, $i, $s);
+}
+
+$horaDesde = ficha_normalizar_hora($horaDesde, false);
+$horaHasta = ficha_normalizar_hora($horaHasta, true);
+
+// Si el rango es de un solo día y las horas vienen invertidas, se ordenan.
+if ($desde === $hasta && $horaDesde !== '' && $horaHasta !== '' && $horaDesde > $horaHasta) {
+    [$horaDesde, $horaHasta] = [$horaHasta, $horaDesde];
+}
+
+// Sin hora indicada: desde las 00:00:00 hasta las 23:59:59 del día.
+$inicioRango = $desde . ' ' . ($horaDesde !== '' ? $horaDesde : '00:00:00');
+$finRango    = $hasta . ' ' . ($horaHasta !== '' ? $horaHasta : '23:59:59');
+
 /* Variaciones y presentaciones al mayor enlazadas: sus ventas también
    cuentan para el producto base. La cantidad se lleva a unidades y a cajas. */
 $idsVenta = [(int) $idProducto];
@@ -53,10 +93,10 @@ $idsVentaSql = implode(',', $idsVenta);
 $filtros = "s.bss_id = ?
             AND oa.product_id IN ($idsVentaSql)
             AND o.created >= ?
-            AND o.created < DATE_ADD(?, INTERVAL 1 DAY)
+            AND o.created < DATE_ADD(?, INTERVAL 1 SECOND)
             AND o.status IN (1, 4)";
 $tipos   = 'iss';
-$params  = [$bss_id, $desde, $hasta];
+$params  = [$bss_id, $inicioRango, $finRango];
 
 if ($sucursalId > 0) {
     $filtros .= ' AND o.id_sucursal = ?';
@@ -242,6 +282,10 @@ unset($suc);
 echo json_encode([
     'desde'        => $desde,
     'hasta'        => $hasta,
+    'hora_desde'   => $horaDesde,
+    'hora_hasta'   => $horaHasta,
+    'inicio'       => $inicioRango,
+    'fin'          => $finRango,
     'sucursal'     => $sucursalId,
     'usuario'      => $usuarioId,
     'sucursales'   => array_values($sucursales),

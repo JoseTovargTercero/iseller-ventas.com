@@ -457,6 +457,26 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
                 color: #475569;
             }
 
+            .filter-time {
+                min-width: 128px;
+                color-scheme: dark;
+            }
+
+            .filter-hint {
+                flex-basis: 100%;
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                margin-top: -2px;
+                font-size: 11.5px;
+                color: #64748b;
+                line-height: 1.4;
+            }
+
+            .filter-hint i {
+                color: #2dd4a0;
+            }
+
             .btn-filter {
                 background: linear-gradient(135deg, #2dd4a0, #25b88a);
                 border: none;
@@ -2047,6 +2067,16 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
                                         <input id="fp-hasta" class="filter-input" type="text"
                                             placeholder="<?= date('Y-m-d') ?>" value="<?= date('Y-m-d') ?>">
                                     </div>
+                                    <div class="filter-field">
+                                        <label for="fp-hora-desde">Hora inicio</label>
+                                        <input id="fp-hora-desde" class="filter-input filter-time" type="time"
+                                            step="60" title="Si se deja vacío, se consulta desde las 00:00">
+                                    </div>
+                                    <div class="filter-field">
+                                        <label for="fp-hora-hasta">Hora fin</label>
+                                        <input id="fp-hora-hasta" class="filter-input filter-time" type="time"
+                                            step="60" title="Si se deja vacío, se consulta hasta las 23:59">
+                                    </div>
                                     <div class="preset-chips">
                                         <span class="preset-chip" data-preset="today">Hoy</span>
                                         <span class="preset-chip" data-preset="week">Esta semana</span>
@@ -2057,6 +2087,10 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
                                     <button class="btn-filter" id="btn-filtrar">
                                         <i class="fa fa-search"></i> Consultar
                                     </button>
+                                    <div class="filter-hint">
+                                        <i class="fa fa-info-circle"></i>
+                                        Si no indicas horas, se consulta el día completo.
+                                    </div>
                                 </div>
                                 <div id="period-results">
                                     <div class="state-loading">
@@ -2568,21 +2602,41 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
             let DATOS_SUCURSALES = {};
             let PERIODO_ACTUAL = {
                 desde: '',
-                hasta: ''
+                hasta: '',
+                etiqueta: ''
             };
+
+            // Texto del período aplicado, incluyendo las horas cuando se indicaron.
+            function etiquetaPeriodo(data) {
+                const desde = data.desde || '';
+                const hasta = data.hasta || '';
+                const horaDesde = String(data.hora_desde || '').slice(0, 5);
+                const horaHasta = String(data.hora_hasta || '').slice(0, 5);
+                const diaCompleto = !horaDesde && !horaHasta;
+
+                if (diaCompleto) {
+                    return `${desde} → ${hasta} (día completo)`;
+                }
+
+                const inicio = `${desde} ${horaDesde || '00:00'}`;
+                const fin = `${hasta} ${horaHasta || '23:59'}`;
+                return `${inicio} → ${fin}`;
+            }
 
             /* ── Totales por sucursal ───────────────────────────────────────── */
             function renderResumen(data) {
                 const sucursales = data.sucursales || [];
+                const etiqueta = etiquetaPeriodo(data);
 
                 PERIODO_ACTUAL = {
                     desde: data.desde || '',
-                    hasta: data.hasta || ''
+                    hasta: data.hasta || '',
+                    etiqueta: etiqueta
                 };
                 DATOS_SUCURSALES = {};
 
                 if (!sucursales.length) {
-                    return `<div class="state-empty"><i class="fa fa-inbox"></i>Sin ventas del producto en este período</div>`;
+                    return `<div class="state-empty"><i class="fa fa-inbox"></i>Sin ventas del producto en este período<br><small style="color:#64748b;">${esc(etiqueta)}</small></div>`;
                 }
 
                 let html = '';
@@ -2610,7 +2664,7 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
                                 </thead>
                                 <tbody>
                                     <tr>
-                                        <td>${esc(data.desde)} <span style="color:#475569">→</span> ${esc(data.hasta)}</td>
+                                        <td>${esc(etiqueta)}</td>
                                         <td><span class="num-big">${num(suc.unidades)}</span> <span class="num-sub">unid.</span></td>
                                         <td><span class="num-big">${money(suc.total)}</span></td>
                                         <td><span class="${gainClass}">${money(suc.ganancia)}</span></td>
@@ -2679,7 +2733,7 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
                 document.getElementById('desgloseContenido').innerHTML = `
                     <p class="num-sub" style="margin:0 0 14px;">
                         <i class="fa fa-calendar"></i>
-                        Período: <strong style="color:#cbd5e1;">${esc(PERIODO_ACTUAL.desde)} → ${esc(PERIODO_ACTUAL.hasta)}</strong>
+                        Período: <strong style="color:#cbd5e1;">${esc(PERIODO_ACTUAL.etiqueta)}</strong>
                     </p>
 
                     <div class="branch-summary">
@@ -2790,6 +2844,8 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
             function consultarPeriodo() {
                 const desde = document.getElementById('fp-desde').value;
                 const hasta = document.getElementById('fp-hasta').value;
+                const horaDesde = document.getElementById('fp-hora-desde').value;
+                const horaHasta = document.getElementById('fp-hora-hasta').value;
                 const pid = <?= $idProducto ?>;
                 const btn = document.getElementById('btn-filtrar');
                 const results = document.getElementById('period-results');
@@ -2808,6 +2864,8 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
                     desde: desde,
                     hasta: hasta
                 });
+                if (horaDesde) query.set('hora_desde', horaDesde);
+                if (horaHasta) query.set('hora_hasta', horaHasta);
 
                 fetch('ficha_consulta_periodo.php?' + query.toString())
                     .then(r => r.json())
