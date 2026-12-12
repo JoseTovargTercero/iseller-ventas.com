@@ -260,7 +260,13 @@ function procesarVenta($conexion, $venta, int $bssId, int $sucursalId, int $usua
         return $respuesta;
     } catch (Exception $e) {
         $conexion->rollback();
-        return ['id_pedido' => $idPedido, 'ok' => false, 'error' => $e->getMessage()];
+        $error = $e->getMessage();
+        $respuesta = ['id_pedido' => $idPedido, 'ok' => false, 'error' => $error];
+        // Los rechazos de negocio no se reintentan en la caja (sin stock, etc.).
+        if (stripos($error, 'No hay stock suficiente') === 0) {
+            $respuesta['codigo'] = 'sin_stock';
+        }
+        return $respuesta;
     }
 }
 

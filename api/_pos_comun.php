@@ -34,6 +34,7 @@ set_exception_handler(function ($e) {
 
 require_once __DIR__ . '/../configurar/configuracion.php';
 require_once __DIR__ . '/../configurar/PosAuth.php';
+require_once __DIR__ . '/../configurar/_permiso_busqueda_barcode.php';
 
 function salir(int $code, array $body): void
 {
@@ -164,6 +165,23 @@ function tasasDe($conexion, int $bssId): array
  * Mismo criterio que publico/production/ventas.php: nivel 1 siempre puede;
  * un empleado solo con el permiso "Venta de productos al mayor".
  */
+/**
+ * Permiso "Buscar productos con código de barras" (mismo criterio que ventas.php):
+ * nivel 1 siempre; los estándar si conservan el permiso. Si el permiso aún no
+ * existe en `menu`, se asume concedido.
+ */
+function puedeBuscarCodigoBarras($conexion, int $userId, int $nivel): bool
+{
+    if ($nivel === 1) {
+        return true;
+    }
+    $permisoId = pbc_permiso_id($conexion);
+    if ($permisoId <= 0) {
+        return true;
+    }
+    return pbc_usuario_tiene_permiso($conexion, $userId, $permisoId);
+}
+
 function puedeVenderAlMayor($conexion, int $userId, int $nivel): bool
 {
     if ($nivel === 1) {

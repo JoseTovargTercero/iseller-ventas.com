@@ -13,6 +13,7 @@
 require_once __DIR__ . '/_pos_comun.php';
 require_once __DIR__ . '/../configurar/MembresiaHelper.php';
 require_once __DIR__ . '/../configurar/_stock_pendiente.php';
+require_once __DIR__ . '/../configurar/_permiso_busqueda_barcode.php';
 
 exigirMetodo('POST');
 exigirApiKey();
@@ -159,6 +160,7 @@ salir(200, [
     'sucursal' => $sucursal,
     'permisos' => $permisos,
     'puede_vender_al_mayor' => puedeVenderAlMayor($conexion, (int)$u['id'], (int)$u['nivel']),
+    'puede_buscar_codigo_barras' => puedeBuscarCodigoBarras($conexion, (int)$u['id'], (int)$u['nivel']),
     'configuracion' => $configuracion,
     'servidor_en' => servidorEn(),
 ]);
