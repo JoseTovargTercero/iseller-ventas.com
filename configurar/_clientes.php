@@ -36,7 +36,9 @@ function cl_asegurar_tabla($conexion): bool
 
     // El DDL hace commit implícito: nunca debe ejecutarse dentro de una
     // transacción de venta.
-    if (($conexion->server_status & MYSQLI_SERVER_STATUS_IN_TRANS) !== 0) {
+    // 1 = MYSQLI_SERVER_STATUS_IN_TRANS. La constante no existe cuando mysqli usa
+    // libmysqlclient (XAMPP local), así que no se puede referenciar por nombre.
+    if (((int) $conexion->server_status & 1) !== 0) {
         error_log('cl_asegurar_tabla: no se puede crear la tabla dentro de una transacción.');
         return false;
     }
