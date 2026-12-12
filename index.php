@@ -2316,6 +2316,7 @@ $zona_tienda = $es_tienda_individual
                 font-weight: 600;
                 font-family: inherit;
                 cursor: pointer;
+                text-decoration: none;
                 transition: all 0.2s ease;
             }
 
@@ -2803,6 +2804,9 @@ $zona_tienda = $es_tienda_individual
                         <i class="bi <?= $es_favorito ? 'bi-heart-fill' : 'bi-heart' ?>"></i>
                         <span><?= $es_favorito ? 'En favoritos' : 'Agregar a favoritos' ?></span>
                     </button>
+                    <a class="store-subnav-btn" href="https://play.google.com/store/apps/details?id=com.iseller.clientes" target="_blank" rel="noopener noreferrer" title="Descargar la app de iSeller">
+                        <i class="bi bi-google-play"></i><span>Descargar la app</span>
+                    </a>
                     <?php if (!empty($negocio_data['config_delivery'])): ?>
                         <span class="store-subnav-delivery">
                             <span class="store-subnav-divider"></span>
@@ -3252,6 +3256,9 @@ $zona_tienda = $es_tienda_individual
                         <button type="button" class="btn rounded-pill px-4 py-2 fw-semibold" data-bs-toggle="modal" data-bs-target="#modalTiendasCercanas" style="background:#1a7f4b;color:#fff;border:none;box-shadow:0 2px 12px rgba(26,127,75,0.25);">
                             <i class="bi bi-shop-window me-2"></i> Encontrar tiendas cercanas
                         </button>
+                        <a href="https://play.google.com/store/apps/details?id=com.iseller.clientes" target="_blank" rel="noopener noreferrer" class="btn rounded-pill px-4 py-2 fw-semibold" style="background:#fff;color:#1a7f4b;border:1.5px solid #1a7f4b;">
+                            <i class="bi bi-google-play me-2"></i> Descargar la app
+                        </a>
                     </div>
                 </div>
                 <div class="mkt-hero-img-col">
