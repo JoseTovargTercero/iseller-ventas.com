@@ -58,6 +58,21 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
 
   
     .dash-table-wrap { overflow-x: auto; padding: 0 16px 16px; }
+
+    .totales-nota {
+      display: flex;
+      align-items: flex-start;
+      gap: 7px;
+      padding: 12px 16px 0;
+      color: var(--dash-text-muted);
+      font-size: 11.5px;
+      line-height: 1.45;
+    }
+
+    .totales-nota i {
+      color: var(--dash-mint);
+      margin-top: 1px;
+    }
     .dash-table {
       width: 100%;
       border-collapse: collapse;
@@ -176,6 +191,11 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
         padding: 0 10px 12px;
       }
 
+      .totales-nota {
+        padding: 10px 10px 0;
+        font-size: 11px;
+      }
+
       /* La tabla de 9 columnas no cabe: cada usuario pasa a ser una tarjeta.
          El nombre de la columna viaja en cada celda (data-label). */
       #tabla-cortes thead {
@@ -268,6 +288,68 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
       #tabla-cortes td.table-warning-cell {
         background: transparent;
       }
+
+      /* Separación por sucursal */
+      #tabla-cortes tbody.branch-group {
+        display: block;
+        margin-top: 18px;
+      }
+
+      #tabla-cortes tbody.branch-group:first-of-type {
+        margin-top: 0;
+      }
+
+      #tabla-cortes tbody.branch-group tr.branch-separator {
+        display: block;
+        padding: 0;
+        margin: 0 0 10px;
+        border: none;
+      }
+
+      #tabla-cortes tbody.branch-group tr.branch-separator td {
+        display: block;
+        padding: 12px;
+        border: none !important;
+        border-radius: 10px;
+        background: rgba(45, 212, 160, .07);
+      }
+
+      #tabla-cortes tbody.branch-group .branch-separator-inner {
+        align-items: flex-start;
+      }
+
+      #tabla-cortes tbody.branch-group .branch-separator-total {
+        width: 100%;
+        justify-content: space-between;
+        margin-left: 0;
+        padding-top: 7px;
+        border-top: 1px solid rgba(255, 255, 255, .06);
+      }
+
+      #tabla-cortes tbody.branch-group .branch-separator-total strong {
+        font-size: 18px;
+      }
+
+      #tabla-cortes tbody.datos {
+        margin-bottom: 14px;
+      }
+
+      #tfoot-cortes tr {
+        display: block;
+      }
+
+      #tabla-cortes tfoot {
+        display: block;
+      }
+
+      #tfoot-cortes td {
+        display: block;
+        border: none !important;
+      }
+
+      .total-general-inner {
+        justify-content: space-between;
+      }
     }
 
     /* ── Cierre pendiente / cierre por administrador ─────────────────── */
@@ -276,6 +358,164 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
       margin-top: 2px;
       color: var(--dash-text-muted);
       font-size: 11px;
+    }
+
+    /* ── Separación y totales por sucursal ───────────────────────────── */
+    #tabla-cortes tbody.branch-group tr.branch-separator td {
+      padding: 30px 14px 12px;
+      border-top: 2px solid rgba(45, 212, 160, .28);
+      background: linear-gradient(90deg, rgba(45, 212, 160, .08), transparent 70%);
+    }
+
+    #tabla-cortes tbody.branch-group:first-of-type tr.branch-separator td {
+      padding-top: 8px;
+      border-top: none;
+      background: transparent;
+    }
+
+    .branch-separator-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .branch-separator-name {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      color: var(--dash-text);
+      font-size: 14px;
+    }
+
+    .branch-separator-name i {
+      color: var(--dash-mint);
+      font-size: 15px;
+    }
+
+    .branch-separator-name span {
+      color: var(--dash-text-muted);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: .05em;
+      text-transform: uppercase;
+    }
+
+    .branch-separator-total {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      margin-left: auto;
+    }
+
+    .branch-separator-total span {
+      color: var(--dash-text-muted);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: .06em;
+      text-transform: uppercase;
+    }
+
+    .branch-separator-total strong {
+      color: var(--dash-mint);
+      font-size: 21px;
+      font-weight: 700;
+      line-height: 1;
+    }
+
+    .caja-ventas-total {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1px;
+      margin-top: 8px;
+      padding: 6px 9px;
+      border: 1px solid rgba(45, 212, 160, .22);
+      border-radius: 8px;
+      background: rgba(45, 212, 160, .06);
+    }
+
+    .caja-ventas-total span {
+      color: var(--dash-text-muted);
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: .05em;
+      text-transform: uppercase;
+    }
+
+    .caja-ventas-total strong {
+      color: var(--dash-mint);
+      font-size: 15px;
+      font-weight: 700;
+      line-height: 1.15;
+    }
+
+    #tfoot-cortes .total-general-row td {
+      padding: 18px 14px;
+      border-top: 2px solid var(--dash-border);
+      background: rgba(45, 212, 160, .045);
+    }
+
+    .total-general-inner {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .total-general-inner > span {
+      color: var(--dash-text-muted);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: .06em;
+      text-transform: uppercase;
+    }
+
+    .total-general-inner small {
+      font-weight: 500;
+      letter-spacing: 0;
+      text-transform: none;
+    }
+
+    .total-general-inner strong {
+      color: var(--dash-mint);
+      font-size: 22px;
+      font-weight: 700;
+      line-height: 1;
+    }
+
+    .tasas-aviso {
+      margin-top: 5px;
+      text-align: right;
+      color: #f5b45b;
+      font-size: 11px;
+    }
+
+    /* Reaplicar en móvil después de los estilos de escritorio */
+    @media (max-width: 768px) {
+      #tabla-cortes tbody.branch-group tr.branch-separator td {
+        padding: 12px;
+        border: none !important;
+        border-radius: 10px;
+        background: rgba(45, 212, 160, .07);
+      }
+
+      #tabla-cortes tbody.branch-group:first-of-type tr.branch-separator td {
+        padding: 12px;
+        border-top: none;
+        background: rgba(45, 212, 160, .07);
+      }
+
+      #tabla-cortes tbody.branch-group .branch-separator-total strong {
+        font-size: 18px;
+      }
+
+      .total-general-inner {
+        justify-content: space-between;
+      }
     }
 
     .badge-sin-cierre {
@@ -510,6 +750,15 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
           </div>
         </div>
         <div class="panel-body p-0">
+          <div class="totales-nota">
+            <i class="fa fa-calculator"></i>
+            <span>
+              Totales de ventas en USD: USD cobrados + Bs ÷ BCV
+              (<?= ((float) ($bcv ?? 0) > 0 ? number_format((float) $bcv, 2, ',', '.') : 'no disponible') ?> Bs/USD)
+              + COP ÷ tasa USD→COP
+              (<?= ((float) ($pesoDolar ?? 0) > 0 ? number_format((float) $pesoDolar, 2, ',', '.') : 'no disponible') ?> COP/USD).
+            </span>
+          </div>
           <div class="dash-table-wrap">
             <table class="dash-table" id="tabla-cortes">
               <thead>
@@ -570,12 +819,77 @@ function totalesCero() {
   };
 }
 
+const TASA_BCV = <?= json_encode((float) ($bcv ?? 0)) ?>;
+const TASA_COP_USD = <?= json_encode((float) ($pesoDolar ?? 0)) ?>;
+const ORDEN_SUCURSALES = <?= json_encode(array_map('intval', array_column($sucursales, 'id'))) ?>;
+
+function sistemaDeCaja(u) {
+  return Object.assign(totalesCero(), u.cierre ? (u.cierre.sistema || {}) : (u.sistema || {}));
+}
+
+/**
+ * Ventas de una caja expresadas en dólares:
+ *  - USD cobrados directamente.
+ *  - Todos los bolívares (efectivo + digital) divididos entre el BCV.
+ *  - Los pesos divididos entre la tasa USD -> COP.
+ */
+function ventasUsdDeCaja(sistema) {
+  const s = Object.assign(totalesCero(), sistema || {});
+  const bs = (Number(s.efectivo_bs) || 0) +
+    (Number(s.punto) || 0) +
+    (Number(s.pago_movil) || 0) +
+    (Number(s.transferencia) || 0) +
+    (Number(s.biopago) || 0);
+  const usd = Number(s.dolares) || 0;
+  const cop = Number(s.pesos) || 0;
+  const usdBcv = TASA_BCV > 0 ? bs / TASA_BCV : 0;
+  const usdCop = TASA_COP_USD > 0 ? cop / TASA_COP_USD : 0;
+
+  return {
+    total: usd + usdBcv + usdCop,
+    bs: bs,
+    usd: usd,
+    cop: cop,
+    usdBcv: usdBcv,
+    usdCop: usdCop
+  };
+}
+
+function agruparCortesPorSucursal(cortes) {
+  const mapa = new Map();
+
+  cortes.forEach(u => {
+    const id = String(u.sucursal_id || 0);
+    if (!mapa.has(id)) {
+      mapa.set(id, {
+        id: id,
+        nombre: u.sucursal_nombre || 'Sin sucursal',
+        cortes: []
+      });
+    }
+    mapa.get(id).cortes.push(u);
+  });
+
+  const orden = new Map(ORDEN_SUCURSALES.map((id, i) => [String(id), i]));
+
+  return Array.from(mapa.values()).sort((a, b) => {
+    const oa = orden.has(a.id) ? orden.get(a.id) : 9999;
+    const ob = orden.has(b.id) ? orden.get(b.id) : 9999;
+    return oa - ob || a.nombre.localeCompare(b.nombre);
+  });
+}
+
 function cargarCortes() {
   const fecha = document.getElementById('fechaFiltro').value;
   const sucursal = document.getElementById('sucursalFiltro')?.value || '';
 
   document.getElementById('tbody-cortes').innerHTML = '<tr><td colspan="9" class="text-center" style="padding:40px 0;color:var(--dash-text-muted);font-size:13px;">Cargando...</td></tr>';
   document.getElementById('tfoot-cortes').innerHTML = '';
+  datosCortes.clear();
+  // Quitar las tarjetas de la carga anterior antes de consultar.
+  document.getElementById('tabla-cortes')
+    .querySelectorAll('tbody.datos, tbody.branch-group')
+    .forEach(tb => tb.remove());
 
   fetch('../../configurar/listaVentas_back.php', {
     method: 'POST',
@@ -595,8 +909,6 @@ function cargarCortes() {
     tbody.innerHTML = '';
     tfoot.innerHTML = '';
     datosCortes.clear();
-    // Tarjetas de la carga anterior (en móvil cada usuario es una tarjeta)
-    tabla.querySelectorAll('tbody.datos').forEach(tb => tb.remove());
 
     if (!data.cortes || data.cortes.length === 0) {
       tbody.innerHTML = '<tr><td colspan="9" class="text-center" style="padding:40px 0;color:var(--dash-text-muted);font-size:13px;">No hay cortes de caja registrados para esta fecha.</td></tr>';
@@ -606,12 +918,41 @@ function cargarCortes() {
     const fmt = (n, dec = 2) => (Number(n) || 0).toLocaleString('es-VE', { minimumFractionDigits: dec, maximumFractionDigits: dec });
     const colorDif = val => val < 0 ? 'text-success' : (val > 0 ? 'text-danger' : '');
 
-    data.cortes.forEach(u => {
+    const grupos = agruparCortesPorSucursal(data.cortes);
+    grupos.forEach(g => {
+      g.totalUsd = g.cortes.reduce((acc, u) => acc + ventasUsdDeCaja(sistemaDeCaja(u)).total, 0);
+    });
+    const totalGeneralUsd = grupos.reduce((acc, g) => acc + g.totalUsd, 0);
+    const tasasAviso = [];
+    if (!(TASA_BCV > 0)) tasasAviso.push('tasa BCV no disponible');
+    if (!(TASA_COP_USD > 0)) tasasAviso.push('tasa COP/USD no disponible');
+
+    grupos.forEach(grupo => {
+      const tbGrupo = document.createElement('tbody');
+      tbGrupo.className = 'branch-group';
+      tbGrupo.innerHTML = `<tr class="branch-separator"><td colspan="9">
+        <div class="branch-separator-inner">
+          <div class="branch-separator-name">
+            <i class="fa fa-building-o"></i>
+            <strong>${escCaja(grupo.nombre)}</strong>
+            <span>${grupo.cortes.length} caja(s)</span>
+          </div>
+          <div class="branch-separator-total" title="USD directos + todos los Bs / BCV + COP / tasa USD→COP">
+            <span>Ventas sucursal</span>
+            <strong>$${fmt(grupo.totalUsd)}</strong>
+          </div>
+        </div>
+      </td></tr>`;
+      tabla.appendChild(tbGrupo);
+
+      grupo.cortes.forEach(u => {
       datosCortes.set(String(u.usuario_id), u);
 
       const sinCierre = !u.cierre;
       const ape = Object.assign({ efectivo_bs: 0, dolares: 0, pesos: 0 }, u.apertura || {});
       const sis = Object.assign(totalesCero(), u.cierre ? (u.cierre.sistema || {}) : (u.sistema || {}));
+      const cajaUsd = ventasUsdDeCaja(sis);
+      const tituloCajaUsd = `USD ${fmt(cajaUsd.usd)} + Bs ${fmt(cajaUsd.bs)} / BCV ${fmt(TASA_BCV)} + COP ${fmt(cajaUsd.cop, 0)} / ${fmt(TASA_COP_USD)} = $${fmt(cajaUsd.total)}`;
       const cie = u.cierre || {
         contado: totalesCero(),
         sistema: sis,
@@ -625,8 +966,6 @@ function cargarCortes() {
 
       const inicio = (u.apertura && u.apertura.hora_apertura) ?
         `<small style="display:block;color:var(--dash-text-muted);font-size:11px;margin-top:2px;">Inicio ${escCaja(u.apertura.hora_apertura)}</small>` : '';
-      const sucursalLinea = (!sucursal && u.sucursal_nombre)
-        ? `<small class="user-sucursal">${escCaja(u.sucursal_nombre)}</small>` : '';
       const badgeSinCierre = sinCierre ? '<span class="badge-sin-cierre">Sin cierre</span>' : '';
       const idCierre = (u.cierre && Number(u.cierre.id) > 0) ? Number(u.cierre.id) : 0;
       const botonCierre = (esAdminCaja && sinCierre && Number(u.usuario_id) > 0)
@@ -674,8 +1013,11 @@ function cargarCortes() {
       <tr>
         <td rowspan="5" class="usuario align-middle text-center" style="border-bottom:2px solid var(--dash-border);vertical-align:middle;min-width:140px;">
           <strong>${escCaja(u.nombre)}</strong>
-          ${sucursalLinea}
           ${inicio}
+          <div class="caja-ventas-total" title="${escCaja(tituloCajaUsd)}">
+            <span>Ventas caja</span>
+            <strong>$${fmt(cajaUsd.total)}</strong>
+          </div>
           ${obs}
           ${badgeSinCierre}
           ${accionesCaja}
@@ -730,7 +1072,16 @@ function cargarCortes() {
         ${vacio('Biopago')}
       </tr>`;
       tabla.appendChild(tb);
+      });
     });
+
+    tfoot.innerHTML = `<tr class="total-general-row"><td colspan="9">
+      <div class="total-general-inner">
+        <span>Total general de ventas <small>(${grupos.length} sucursal(es) · ${data.cortes.length} caja(s))</small></span>
+        <strong>$${fmt(totalGeneralUsd)}</strong>
+      </div>
+      ${tasasAviso.length ? `<div class="tasas-aviso">No se pudo convertir: ${escCaja(tasasAviso.join(' y '))}.</div>` : ''}
+    </td></tr>`;
   })
   .catch(err => {
     console.error(err);
