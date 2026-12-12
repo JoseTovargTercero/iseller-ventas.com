@@ -4,7 +4,10 @@ require_once('includes/requires.php');
 if ($_SESSION['nivel'] == 1) {
     $topnav = topnav();
 
-
+    // Asegurar el permiso de búsqueda por código de barras y concederlo por
+    // defecto a todos los usuarios estándar la primera vez que se crea.
+    require_once('../../configurar/_permiso_busqueda_barcode.php');
+    pbc_permiso_id($conexion, true, true);
 
     // Asegurar existencia del permiso 'Venta de productos al mayor'
     $stmtEnsure = $conexion->prepare("SELECT id FROM menu WHERE nombre = 'Venta de productos al mayor' LIMIT 1");

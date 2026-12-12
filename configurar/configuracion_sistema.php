@@ -3,6 +3,9 @@ require_once("configuracion.php");
 require_once('session.php');
 require_once(__DIR__ . '/_stock_pendiente.php');
 
+sp_asegurar_columna_negocio($conexion);
+sp_asegurar_columna_limitar_venta($conexion);
+
 $response = [
   'status' => 'error',
   'message' => 'Parámetros inválidos'
@@ -40,7 +43,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $_SESSION["nivel"] == 1) {
       $query = "UPDATE negocio SET seguimiento_estricto = ? WHERE id = ?";
       $etiqueta = 'seguimiento_estricto';
     } elseif ($name === 'stock_pendiente') {
-      if (!sp_asegurar_columna_negocio($conexion)) {
+      if (!sp_asegurar_columna_negocio($conexion) || !sp_asegurar_columna_limitar_venta($conexion)) {
         $puedeGuardar = false;
         http_response_code(500);
         $response['message'] = 'No se pudo preparar la configuración de stock pendiente.';
@@ -49,8 +52,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $_SESSION["nivel"] == 1) {
         http_response_code(500);
         $response['message'] = 'No se pudo preparar la tabla del stock pendiente. Verifica los permisos de la base de datos.';
       } else {
-        $query = "UPDATE negocio SET stock_pendiente = ? WHERE id = ?";
+        $query = $status === '1'
+          ? "UPDATE negocio SET stock_pendiente = ?, limitar_venta_sin_stock = 0 WHERE id = ?"
+          : "UPDATE negocio SET stock_pendiente = ? WHERE id = ?";
         $etiqueta = 'stock pendiente';
+      }
+    } elseif ($name === 'limitar_venta_sin_stock') {
+      if (!sp_asegurar_columna_limitar_venta($conexion) || !sp_asegurar_columna_negocio($conexion)) {
+        $puedeGuardar = false;
+        http_response_code(500);
+        $response['message'] = 'No se pudo preparar la configuración de ventas sin stock.';
+      } else {
+        $query = $status === '1'
+          ? "UPDATE negocio SET limitar_venta_sin_stock = ?, stock_pendiente = 0 WHERE id = ?"
+          : "UPDATE negocio SET limitar_venta_sin_stock = ? WHERE id = ?";
+        $etiqueta = 'límite de ventas sin stock';
       }
     } elseif (!isset($configs[$name])) {
       $puedeGuardar = false;

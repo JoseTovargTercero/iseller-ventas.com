@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS `deducciones` (
   `tipo`         ENUM('FALTA','CREDITO') NOT NULL,
   `monto`        DECIMAL(15,2) NOT NULL DEFAULT 0.00 COMMENT 'Monto en USD',
   `concepto`     VARCHAR(255)  DEFAULT NULL,
-  `semana`       VARCHAR(10)   NOT NULL COMMENT 'Y-W de la semana en curso',
+  `semana`       VARCHAR(10)   NOT NULL COMMENT 'Fecha del domingo que inicia el período domingo-sábado',
   `fecha`        DATE          NOT NULL,
   `usuario_id`   INT(11)       NOT NULL,
   `created_at`   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,

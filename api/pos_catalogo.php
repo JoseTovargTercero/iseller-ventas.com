@@ -187,7 +187,13 @@ if ($stmt) {
 }
 
 // ── Configuración del negocio ──────────────────────────────────────────────────
-$configuracion = ['tickets' => 0, 'bs_ticket' => 0, 'cortes_caja' => 0, 'registro_clientes' => 0];
+$configuracion = [
+    'tickets' => 0,
+    'bs_ticket' => 0,
+    'cortes_caja' => 0,
+    'registro_clientes' => 0,
+    'limitar_venta_sin_stock' => 0,
+];
 $stmt = $conexion->prepare(
     "SELECT tickets, bs_ticket, cortes_caja, registro_clientes
      FROM configuracion WHERE bss_id = ? ORDER BY id DESC LIMIT 1"
@@ -206,6 +212,10 @@ if ($stmt) {
         ];
     }
 }
+
+// Modo de stock efectivo (excluyente con stock_pendiente). La app puede usar
+// esta bandera para bloquear en la caja productos sin existencia.
+$configuracion['limitar_venta_sin_stock'] = sp_limitar_venta_sin_stock($conexion, (int)$bssId) ? 1 : 0;
 
 $tasas = tasasDe($conexion, $bssId);
 

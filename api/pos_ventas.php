@@ -363,6 +363,7 @@ function guardarCliente($conexion, int $bssId, int $sucursalId, string $cedula, 
  */
 function guardarArticulosYStock($conexion, int $ordenId, array $productos, int $bssId, int $sucursalId, int $usuarioId = 0): array
 {
+        $limitarVentaSinStock = sp_limitar_venta_sin_stock($conexion, $bssId);
         $insertStmt = $conexion->prepare(
             "INSERT INTO orden_articulos (
                 order_id, product_id, quantity, precio, bolivar, peso,
@@ -461,6 +462,9 @@ function guardarArticulosYStock($conexion, int $ordenId, array $productos, int $
                         $cantHijo
                     );
                     if ($faltanteHijo !== null) {
+                        if ($limitarVentaSinStock && $faltanteHijo > 0) {
+                            throw new Exception('No hay stock suficiente de «' . ($item['name'] ?? 'producto') . '» para completar la venta.');
+                        }
                         if ($faltanteHijo > 0) {
                             $faltantes[] = ['id' => $idHijo, 'faltante' => $faltanteHijo];
                             sp_registrar($conexion, (int) $bssId, $idHijo, (int) $sucursalId, (float) $faltanteHijo);
@@ -470,6 +474,9 @@ function guardarArticulosYStock($conexion, int $ordenId, array $productos, int $
 
                     $disponible = stockActual($stmtStock, $idHijo, $sucursalId, $bssId);
                     $faltanteStockHijo = max(0, $cantHijo - $disponible);
+                    if ($limitarVentaSinStock && $faltanteStockHijo > 0) {
+                        throw new Exception('No hay stock suficiente de «' . ($item['name'] ?? 'producto') . '» para completar la venta.');
+                    }
                     if ($faltanteStockHijo > 0) {
                         $faltantes[] = ['id' => $idHijo, 'faltante' => $faltanteStockHijo];
                     }
@@ -499,6 +506,9 @@ function guardarArticulosYStock($conexion, int $ordenId, array $productos, int $
                 $descontar = $qty * $unidades;
                 $disponible = (float)$mayor['stock_base'];
                 $faltanteMayor = max(0, $descontar - $disponible);
+                if ($limitarVentaSinStock && $faltanteMayor > 0) {
+                    throw new Exception('No hay stock suficiente de «' . ($item['name'] ?? 'producto') . '» para completar la venta.');
+                }
                 if ($faltanteMayor > 0) {
                     $faltantes[] = ['id' => $productoId, 'faltante' => $faltanteMayor];
                 }
@@ -515,6 +525,9 @@ function guardarArticulosYStock($conexion, int $ordenId, array $productos, int $
 
         $faltanteVariacion = canal_consumir_variacion($conexion, $productoId, $sucursalId, $bssId, $qty);
         if ($faltanteVariacion !== null) {
+            if ($limitarVentaSinStock && $faltanteVariacion > 0) {
+                throw new Exception('No hay stock suficiente de «' . ($item['name'] ?? 'producto') . '» para completar la venta.');
+            }
             if ($faltanteVariacion > 0) {
                 $faltantes[] = ['id' => $productoId, 'faltante' => $faltanteVariacion];
                 sp_registrar($conexion, (int) $bssId, $productoId, (int) $sucursalId, (float) $faltanteVariacion);
@@ -526,6 +539,9 @@ function guardarArticulosYStock($conexion, int $ordenId, array $productos, int $
         $descontar = $qty;
         $faltanteDetal = max(0, $descontar - $disponible);
 
+        if ($limitarVentaSinStock && $faltanteDetal > 0) {
+            throw new Exception('No hay stock suficiente de «' . ($item['name'] ?? 'producto') . '» para completar la venta.');
+        }
         if ($faltanteDetal > 0) {
             $faltantes[] = ['id' => $productoId, 'faltante' => $faltanteDetal];
         }

@@ -23,7 +23,7 @@ function ded_asegurar_tabla($conexion): bool
         `tipo`         ENUM('FALTA','CREDITO') NOT NULL,
         `monto`        DECIMAL(15,2) NOT NULL DEFAULT 0.00 COMMENT 'Monto en USD',
         `concepto`     VARCHAR(255)  DEFAULT NULL,
-        `semana`       VARCHAR(10)   NOT NULL COMMENT 'Y-W de la semana en curso',
+        `semana`       VARCHAR(10)   NOT NULL COMMENT 'Fecha del domingo que inicia el período domingo-sábado',
         `fecha`        DATE          NOT NULL,
         `usuario_id`   INT(11)       NOT NULL,
         `created_at`   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -42,6 +42,19 @@ function ded_asegurar_tabla($conexion): bool
     $ok = $res && $res->num_rows > 0;
     if ($res) {
         $res->free();
+    }
+
+    // Normaliza registros antiguos: la semana ahora se guarda como la fecha
+    // del domingo que inicia el período domingo-sábado, no como "Y-W".
+    if ($ok) {
+        @$conexion->query(
+            "UPDATE `deducciones`
+                SET semana = DATE_FORMAT(
+                    DATE_SUB(fecha, INTERVAL ((WEEKDAY(fecha) + 1) % 7) DAY),
+                    '%Y-%m-%d'
+                )
+              WHERE semana NOT REGEXP '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'"
+        );
     }
 
     return $listo = $ok;
@@ -78,28 +91,56 @@ function ded_asegurar_menu($conexion): bool
     return $listo = (bool) $ok;
 }
 
-/** Semana usada por el cron y por el módulo (misma convención que gastos). */
+/**
+ * Domingo que inicia el período de deducciones (domingo a sábado).
+ * El domingo pertenece a la semana que empieza ese mismo día.
+ */
+function ded_inicio_semana(?string $fecha = null): string
+{
+    $ts = $fecha !== null && $fecha !== ''
+        ? strtotime($fecha . ' 12:00:00')
+        : time();
+    if (!$ts) {
+        $ts = time();
+    }
+
+    $diaSemana = (int) date('w', $ts); // 0 = domingo
+    $inicio = strtotime('-' . $diaSemana . ' days', strtotime(date('Y-m-d 00:00:00', $ts)));
+
+    return date('Y-m-d', $inicio);
+}
+
+/** Inicio de la semana de deducciones en curso. */
 function ded_semana_actual(): string
 {
-    return date('Y-W');
+    return ded_inicio_semana();
 }
 
 /**
- * Total de deducciones pendientes de un empleado en una semana.
+ * Total de deducciones pendientes de un empleado.
+ * Si se indica $hastaFecha, solo considera las registradas hasta esa fecha.
  * El monto se guarda en USD.
  */
-function ded_total_semana($conexion, int $bssId, int $empleadoId, string $semana): array
+function ded_total_pendiente($conexion, int $bssId, int $empleadoId, ?string $hastaFecha = null): array
 {
     $total = 0.0;
     $registros = 0;
 
-    $stmt = $conexion->prepare(
-        "SELECT COALESCE(SUM(monto), 0) AS total, COUNT(*) AS registros
-           FROM deducciones
-          WHERE bss_id = ? AND empleado_id = ? AND semana = ?"
-    );
+    $sql = "SELECT COALESCE(SUM(monto), 0) AS total, COUNT(*) AS registros
+              FROM deducciones
+             WHERE bss_id = ? AND empleado_id = ?";
+    $tipos = 'ii';
+    $params = [$bssId, $empleadoId];
+
+    if ($hastaFecha !== null && $hastaFecha !== '') {
+        $sql .= " AND fecha <= ?";
+        $tipos .= 's';
+        $params[] = $hastaFecha;
+    }
+
+    $stmt = $conexion->prepare($sql);
     if ($stmt) {
-        $stmt->bind_param('iis', $bssId, $empleadoId, $semana);
+        $stmt->bind_param($tipos, ...$params);
         $stmt->execute();
         $fila = $stmt->get_result()->fetch_assoc();
         $stmt->close();
@@ -112,17 +153,27 @@ function ded_total_semana($conexion, int $bssId, int $empleadoId, string $semana
     return ['total' => $total, 'registros' => $registros];
 }
 
-/** Elimina las deducciones ya aplicadas a la nómina de esa semana. */
-function ded_eliminar_semana($conexion, int $bssId, int $empleadoId, string $semana): int
+/**
+ * Elimina las deducciones ya aplicadas al pago de nómina.
+ * Con $hastaFecha solo borra las registradas hasta esa fecha.
+ */
+function ded_eliminar_pendientes($conexion, int $bssId, int $empleadoId, ?string $hastaFecha = null): int
 {
-    $stmt = $conexion->prepare(
-        "DELETE FROM deducciones
-          WHERE bss_id = ? AND empleado_id = ? AND semana = ?"
-    );
+    $sql = "DELETE FROM deducciones WHERE bss_id = ? AND empleado_id = ?";
+    $tipos = 'ii';
+    $params = [$bssId, $empleadoId];
+
+    if ($hastaFecha !== null && $hastaFecha !== '') {
+        $sql .= " AND fecha <= ?";
+        $tipos .= 's';
+        $params[] = $hastaFecha;
+    }
+
+    $stmt = $conexion->prepare($sql);
     if (!$stmt) {
         return 0;
     }
-    $stmt->bind_param('iis', $bssId, $empleadoId, $semana);
+    $stmt->bind_param($tipos, ...$params);
     $stmt->execute();
     $afectados = (int) $stmt->affected_rows;
     $stmt->close();
@@ -130,14 +181,17 @@ function ded_eliminar_semana($conexion, int $bssId, int $empleadoId, string $sem
 }
 
 /**
- * Ajusta el monto del pago de nómina con las deducciones de la semana.
- * Devuelve los montos netos y la observación para el gasto generado.
+ * Ajusta el monto del pago de nómina con las deducciones pendientes.
+ *
+ * Se aplican todas las deducciones registradas hasta la fecha de pago. Así,
+ * una deducción registrada después de un pago queda pendiente para el próximo
+ * día de pago configurado para el empleado/sucursal.
  */
 function ded_aplicar_a_nomina(
     $conexion,
     int $bssId,
     int $empleadoId,
-    string $semana,
+    string $fechaPago,
     string $moneda,
     float $montoEstimado,
     float $montoUsd,
@@ -156,7 +210,7 @@ function ded_aplicar_a_nomina(
         return $resultado;
     }
 
-    $resumen = ded_total_semana($conexion, $bssId, $empleadoId, $semana);
+    $resumen = ded_total_pendiente($conexion, $bssId, $empleadoId, $fechaPago);
     $deduccion = (float) ($resumen['total'] ?? 0);
     if ($deduccion <= 0) {
         return $resultado;

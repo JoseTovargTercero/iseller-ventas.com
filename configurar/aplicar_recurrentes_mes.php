@@ -158,7 +158,7 @@ while ($regla = $reglas->fetch_assoc()) {
                 $conexion,
                 $bss_id,
                 $empleadoNominaId,
-                $semana_gasto,
+                $fecha_gasto,
                 (string) $regla['moneda'],
                 (float) $monto_est,
                 (float) $monto_usd,
@@ -169,7 +169,7 @@ while ($regla = $reglas->fetch_assoc()) {
             $reglaGasto['observacion'] = $ajusteNomina['observacion'];
             if (insertarGasto($conexion, $codigo, $fecha_gasto, $semana_gasto, $mes_actual, $reglaGasto, $cat_id, $usuario_id, $suc_gasto, $bss_id, $ajusteNomina['monto_est'], $tasa, $ajusteNomina['monto_usd'])) {
                 if ($empleadoNominaId > 0 && $ajusteNomina['deduccion'] > 0) {
-                    ded_eliminar_semana($conexion, $bss_id, $empleadoNominaId, $semana_gasto);
+                    ded_eliminar_pendientes($conexion, $bss_id, $empleadoNominaId, $fecha_gasto);
                 }
                 $aplicados++;
             }
@@ -226,7 +226,7 @@ while ($regla = $reglas->fetch_assoc()) {
             $conexion,
             $bss_id,
             $empleadoNominaId,
-            $semana_gasto,
+            $fecha_gasto,
             (string) $regla['moneda'],
             (float) $monto_est,
             (float) $monto_usd,
@@ -237,7 +237,7 @@ while ($regla = $reglas->fetch_assoc()) {
         $reglaGasto['observacion'] = $ajusteNomina['observacion'];
         if (insertarGasto($conexion, $codigo, $fecha_gasto, $semana_gasto, $mes_actual, $reglaGasto, $cat_id, $usuario_id, $suc_gasto, $bss_id, $ajusteNomina['monto_est'], $tasa, $ajusteNomina['monto_usd'])) {
             if ($empleadoNominaId > 0 && $ajusteNomina['deduccion'] > 0) {
-                ded_eliminar_semana($conexion, $bss_id, $empleadoNominaId, $semana_gasto);
+                ded_eliminar_pendientes($conexion, $bss_id, $empleadoNominaId, $fecha_gasto);
             }
             $aplicados++;
         }

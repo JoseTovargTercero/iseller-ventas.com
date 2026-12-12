@@ -58,9 +58,6 @@ if ($tipo_u === 1) {
 
 $sucursalFija = $tipo_u === 2 ? (int) ($_SESSION['sucursal'] ?? 0) : 0;
 $sucursalNombre = $sucursales[0]['nombre'] ?? 'Sucursal asignada';
-$semanaActual = ded_semana_actual();
-$lunesSemana = date('d/m/Y', strtotime('monday this week'));
-$domingoSemana = date('d/m/Y', strtotime('sunday this week'));
 ?>
 <!DOCTYPE html>
 <html lang="es">
@@ -414,14 +411,13 @@ $domingoSemana = date('d/m/Y', strtotime('sunday this week'));
                     <div>
                         <h3>Deducciones</h3>
                         <p>
-                            Registra faltas o créditos por consumo de los empleados. Solamente se toman en cuenta para la
-                            semana en curso; al pagarse la nómina, el cron descuenta el total y elimina estos registros.
+                            Registra faltas o créditos por consumo de los empleados. Quedan pendientes hasta que se pague
+                            la nómina de cada empleado; en ese pago se descuentan y se eliminan automáticamente.
                         </p>
                     </div>
                     <span class="ded-week">
                         <ion-icon name="calendar-outline"></ion-icon>
-                        Semana <?= htmlspecialchars($semanaActual, ENT_QUOTES, 'UTF-8') ?>
-                        · <?= htmlspecialchars($lunesSemana . ' al ' . $domingoSemana, ENT_QUOTES, 'UTF-8') ?>
+                        Pendientes hasta el próximo pago
                     </span>
                 </div>
 
@@ -453,19 +449,19 @@ $domingoSemana = date('d/m/Y', strtotime('sunday this week'));
 
                 <div class="ded-kpis">
                     <div class="ded-kpi">
-                        <span>Total deducciones</span>
+                        <span>Total pendiente</span>
                         <strong id="dedKpiMonto">$0.00</strong>
-                        <small>Monto de la semana en curso</small>
+                        <small>Monto pendiente de aplicar</small>
                     </div>
                     <div class="ded-kpi">
-                        <span>Registros</span>
+                        <span>Registros pendientes</span>
                         <strong id="dedKpiRegistros">0</strong>
-                        <small>Faltas y créditos registrados</small>
+                        <small>Faltas y créditos por aplicar</small>
                     </div>
                     <div class="ded-kpi">
                         <span>Empleados afectados</span>
                         <strong id="dedKpiEmpleados">0</strong>
-                        <small>Con deducciones esta semana</small>
+                        <small>Con deducciones pendientes</small>
                     </div>
                 </div>
 
@@ -505,8 +501,9 @@ $domingoSemana = date('d/m/Y', strtotime('sunday this week'));
                             </button>
                         </form>
                         <p class="ded-help">
-                            Las deducciones se guardan en dólares y solo para la semana en curso. Si la nómina de esta semana
-                            ya fue pagada, el sistema no permitirá registrar más deducciones.
+                            Las deducciones se guardan en dólares y quedan pendientes hasta el próximo pago de la nómina
+                            de cada empleado, según el día de pago configurado para su sucursal. Después de aplicarlas se
+                            eliminan automáticamente.
                         </p>
                     </div>
                 </div>
@@ -515,7 +512,7 @@ $domingoSemana = date('d/m/Y', strtotime('sunday this week'));
                     <div class="panel-header">
                         <h6>
                             <ion-icon name="list-outline" style="margin-right:8px;font-size:16px;color:var(--dash-mint);"></ion-icon>
-                            Deducciones de la semana
+                            Deducciones pendientes
                         </h6>
                         <span id="dedBadgeTotal" style="font-size:11px;color:var(--dash-text-muted);">0 registros</span>
                     </div>
@@ -611,7 +608,7 @@ $domingoSemana = date('d/m/Y', strtotime('sunday this week'));
             badge.textContent = dedFilas.length + (dedFilas.length === 1 ? ' registro' : ' registros');
 
             if (!dedFilas.length) {
-                tbody.innerHTML = '<tr><td colspan="7" class="ded-empty">No hay deducciones registradas para esta semana.</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="7" class="ded-empty">No hay deducciones pendientes.</td></tr>';
                 return;
             }
 

@@ -1,10 +1,14 @@
 <?php
 require_once('includes/requires.php');
+require_once('../../configurar/_stock_pendiente.php');
 
 if ($_SESSION['nivel'] != '1') {
     define('PAGINA_INICIO', '../../index.php');
     header('Location: ' . PAGINA_INICIO);
 }
+
+sp_asegurar_columna_negocio($conexion);
+sp_asegurar_columna_limitar_venta($conexion);
 
 $topnav = topnav();
 $bss_id = $_SESSION["bss_id"];
@@ -16,6 +20,7 @@ $registro_clientes = 0;
 $factura = 0;
 $seguimiento_estricto = 0;
 $stock_pendiente = 0;
+$limitar_venta_sin_stock = 0;
 
 $query = "SELECT * FROM configuracion WHERE bss_id = $bss_id";
 $search = $conexion->query($query);
@@ -34,8 +39,32 @@ $resNegocio = $conexion->query($queryNegocio);
 if ($resNegocio && $rowN = $resNegocio->fetch_assoc()) {
     $seguimiento_estricto = (int) ($rowN['seguimiento_estricto'] ?? 0);
     $stock_pendiente = (int) ($rowN['stock_pendiente'] ?? 0);
+    $limitar_venta_sin_stock = (int) ($rowN['limitar_venta_sin_stock'] ?? 0);
+
+    // Son modos excluyentes. Si por datos antiguos ambos estuvieran activos,
+    // se conserva stock pendiente y se desactiva el bloqueo.
+    if ($stock_pendiente === 1 && $limitar_venta_sin_stock === 1) {
+        $limitar_venta_sin_stock = 0;
+        $conexion->query("UPDATE negocio SET limitar_venta_sin_stock = 0 WHERE id = " . (int) $bss_id);
+    }
 }
 
+// Interruptor de cada opción; el JS guarda por AJAX con el name del input.
+function renderToggle($name, $isChecked, $icon, $title, $description)
+{
+    return '
+    <div class="pref-item">
+        <span class="pref-icon"><i class="bi ' . $icon . '"></i></span>
+        <div class="pref-text">
+            <h6>' . $title . '</h6>
+            <p>' . $description . '</p>
+        </div>
+        <label class="pref-switch">
+            <input type="checkbox" name="' . htmlspecialchars($name) . '" class="config-toggle" ' . ($isChecked ? 'checked' : '') . '>
+            <span class="track"></span>
+        </label>
+    </div>';
+}
 
 ?>
 
@@ -65,27 +94,12 @@ if ($resNegocio && $rowN = $resNegocio->fetch_assoc()) {
 
                 <div class="dash-panel prefs-panel">
                     <div class="panel-header">
-                        <h6><i class="bi bi-sliders2"></i> Preferencias del sistema</h6>
+                        <h6><i class="bi bi-shop-window"></i> Ventas y caja</h6>
                     </div>
                     <div class="panel-body p-0">
-                        <?php
-                        // Interruptor de cada opción; el JS guarda por AJAX con el name del input
-                        function renderToggle($name, $isChecked, $icon, $title, $description)
-                        {
-                            return '
-                            <div class="pref-item">
-                                <span class="pref-icon"><i class="bi ' . $icon . '"></i></span>
-                                <div class="pref-text">
-                                    <h6>' . $title . '</h6>
-                                    <p>' . $description . '</p>
-                                </div>
-                                <label class="pref-switch">
-                                    <input type="checkbox" name="' . htmlspecialchars($name) . '" class="config-toggle" ' . ($isChecked ? 'checked' : '') . '>
-                                    <span class="track"></span>
-                                </label>
-                            </div>';
-                        }
-                        ?>
+                        <div class="prefs-intro">
+                            Opciones que afectan la operación diaria del punto de venta y los comprobantes.
+                        </div>
 
                         <?= renderToggle(
                             'tickets_imp',
@@ -118,14 +132,17 @@ if ($resNegocio && $rowN = $resNegocio->fetch_assoc()) {
                             'Registro de clientes al vender',
                             'Solicita los datos del cliente al momento de realizar una venta.'
                         ); ?>
+                    </div>
+                </div>
 
-                        <?= renderToggle(
-                            'factura',
-                            $factura == 1,
-                            'bi-receipt',
-                            'Registro de compras con factura',
-                            'Habilita el módulo de facturas de compra con estado de pago y abonos.'
-                        ); ?>
+                <div class="dash-panel prefs-panel">
+                    <div class="panel-header">
+                        <h6><i class="bi bi-box-seam"></i> Inventario y existencias</h6>
+                    </div>
+                    <div class="panel-body p-0">
+                        <div class="prefs-intro">
+                            Define cómo se comporta el inventario cuando un producto llega a cero y cómo se controlan las compras.
+                        </div>
 
                         <?= renderToggle(
                             'seguimiento_estricto',
@@ -140,7 +157,39 @@ if ($resNegocio && $rowN = $resNegocio->fetch_assoc()) {
                             $stock_pendiente == 1,
                             'bi-box-seam',
                             'Vender sin stock (stock pendiente)',
-                            'Si está desactivado, el stock se detiene en 0. Si está activado, las unidades que faltan se guardan como stock pendiente y se descuentan automáticamente cuando ingrese mercancía.'
+                            'Permite vender aunque no haya existencia. Las unidades faltantes se guardan como stock pendiente y se descuentan cuando ingrese mercancía.'
+                        ); ?>
+
+                        <?= renderToggle(
+                            'limitar_venta_sin_stock',
+                            $limitar_venta_sin_stock == 1,
+                            'bi-slash-circle',
+                            'Bloquear ventas sin stock',
+                            'No permite agregar al carrito productos con existencia 0. Es excluyente con «Vender sin stock (stock pendiente)».'
+                        ); ?>
+
+                        <div class="prefs-exclusive-note">
+                            <i class="bi bi-info-circle"></i>
+                            <span>Los modos «Vender sin stock (stock pendiente)» y «Bloquear ventas sin stock» son excluyentes: solo puede estar activo uno.</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="dash-panel prefs-panel">
+                    <div class="panel-header">
+                        <h6><i class="bi bi-receipt"></i> Compras y facturación</h6>
+                    </div>
+                    <div class="panel-body p-0">
+                        <div class="prefs-intro">
+                            Opciones relacionadas con el registro de compras a proveedores.
+                        </div>
+
+                        <?= renderToggle(
+                            'factura',
+                            $factura == 1,
+                            'bi-receipt',
+                            'Registro de compras con factura',
+                            'Habilita el módulo de facturas de compra con estado de pago y abonos.'
                         ); ?>
                     </div>
                 </div>
@@ -152,6 +201,19 @@ if ($resNegocio && $rowN = $resNegocio->fetch_assoc()) {
                                 const name = this.name;
                                 const status = this.checked ? '1' : '0';
                                 const checkboxElement = this;
+
+                                // Los dos modos de stock son excluyentes. Al activar uno,
+                                // se desmarca el otro; el servidor también lo desactiva.
+                                let otroCheckbox = null;
+                                let otroEstabaMarcado = false;
+                                if (this.checked && (name === 'stock_pendiente' || name === 'limitar_venta_sin_stock')) {
+                                    const otroNombre = name === 'stock_pendiente' ? 'limitar_venta_sin_stock' : 'stock_pendiente';
+                                    otroCheckbox = document.querySelector('.config-toggle[name="' + otroNombre + '"]');
+                                    if (otroCheckbox) {
+                                        otroEstabaMarcado = otroCheckbox.checked;
+                                        otroCheckbox.checked = false;
+                                    }
+                                }
 
                                 checkboxElement.disabled = true;
 
@@ -188,6 +250,7 @@ if ($resNegocio && $rowN = $resNegocio->fetch_assoc()) {
                                         console.error('Error al actualizar la configuración:', error.message);
                                         alert('No se pudo guardar el cambio: ' + error.message);
                                         checkboxElement.checked = !checkboxElement.checked;
+                                        if (otroCheckbox) otroCheckbox.checked = otroEstabaMarcado;
                                     })
                                     .finally(() => {
                                         checkboxElement.disabled = false;
@@ -208,6 +271,35 @@ if ($resNegocio && $rowN = $resNegocio->fetch_assoc()) {
 
                 .prefs-panel {
                     max-width: 860px;
+                }
+
+                .prefs-intro {
+                    padding: 14px 22px;
+                    border-bottom: 1px solid var(--dash-border);
+                    color: var(--dash-text-muted);
+                    font-size: 12.5px;
+                    line-height: 1.5;
+                    background: rgba(255, 255, 255, .015);
+                }
+
+                .prefs-exclusive-note {
+                    display: flex;
+                    align-items: flex-start;
+                    gap: 8px;
+                    margin: 0;
+                    padding: 14px 22px;
+                    border-top: 1px solid var(--dash-border);
+                    color: var(--dash-text-muted);
+                    font-size: 12px;
+                    line-height: 1.5;
+                    background: rgba(245, 180, 91, .045);
+                }
+
+                .prefs-exclusive-note i {
+                    color: #f5b45b;
+                    font-size: 15px;
+                    flex-shrink: 0;
+                    margin-top: 1px;
                 }
 
                 .dash-header {

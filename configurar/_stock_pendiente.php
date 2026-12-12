@@ -182,6 +182,68 @@ function sp_asegurar_todo($conexion): bool
 }
 
 /**
+ * Asegura la columna que bloquea la venta cuando no hay existencia.
+ * Es excluyente con stock_pendiente.
+ */
+function sp_asegurar_columna_limitar_venta($conexion): bool
+{
+    static $listo = null;
+    if ($listo !== null) {
+        return $listo;
+    }
+
+    $res = $conexion->query("SHOW COLUMNS FROM negocio LIKE 'limitar_venta_sin_stock'");
+    if ($res && $res->num_rows > 0) {
+        $res->free();
+        return $listo = true;
+    }
+    if ($res) {
+        $res->free();
+    }
+
+    // La columna se agrega después de stock_pendiente, que debe existir.
+    sp_asegurar_columna_negocio($conexion);
+
+    @$conexion->query(
+        "ALTER TABLE negocio
+         ADD COLUMN limitar_venta_sin_stock TINYINT(1) NOT NULL DEFAULT 0
+         AFTER stock_pendiente"
+    );
+
+    $res = $conexion->query("SHOW COLUMNS FROM negocio LIKE 'limitar_venta_sin_stock'");
+    $ok = $res && $res->num_rows > 0;
+    if ($res) {
+        $res->free();
+    }
+
+    return $listo = $ok;
+}
+
+/** Indica si el negocio bloquea agregar/vender productos sin existencia. */
+function sp_limitar_venta_sin_stock($conexion, int $bssId): bool
+{
+    static $cache = [];
+    if (array_key_exists($bssId, $cache)) {
+        return $cache[$bssId];
+    }
+    if ($bssId <= 0 || !sp_asegurar_columna_limitar_venta($conexion)) {
+        return $cache[$bssId] = false;
+    }
+
+    $stmt = $conexion->prepare("SELECT limitar_venta_sin_stock, stock_pendiente FROM negocio WHERE id = ? LIMIT 1");
+    if (!$stmt) {
+        return $cache[$bssId] = false;
+    }
+    $stmt->bind_param('i', $bssId);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+
+    return $cache[$bssId] = (int) ($row['limitar_venta_sin_stock'] ?? 0) === 1
+        && (int) ($row['stock_pendiente'] ?? 0) !== 1;
+}
+
+/**
  * Agrega la entrada de menú del módulo de stock pendiente.
  * La categoría se toma de otro módulo de inventario para no duplicar
  * categorías si la instalación usa "stock", "Inventario" u otro nombre.
@@ -363,11 +425,12 @@ function sp_preparar_venta($conexion, int $bssId): bool
     $activo = (int) ($row['stock_pendiente'] ?? 0) === 1;
     if ($activo) {
         $activo = sp_asegurar_tabla($conexion);
-        if ($activo) {
-            // Descuenta pendientes con la existencia actual antes de vender.
-            sp_sincronizar($conexion, $bssId);
-        }
     }
+
+    // Reconciliar siempre los pendientes antiguos: si el negocio cambió a
+    // "Bloquear ventas sin stock", las unidades ya vendidas igual deben
+    // descontarse para que la existencia mostrada sea la real.
+    sp_sincronizar($conexion, $bssId);
 
     return $cache[$bssId] = $activo;
 }

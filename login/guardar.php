@@ -116,6 +116,11 @@ if ($result->num_rows === 1) {
             $result = $stmt_2->get_result();
             if ($result->num_rows > 0) {
                 while ($row_p = $result->fetch_assoc()) {
+                    // Los permisos internos (sin ruta de menú, como la búsqueda
+                    // por código de barras) no deben usarse como página inicial.
+                    if (empty($row_p['dir'])) {
+                        continue;
+                    }
                     $permisos[$row_p['id_item_menu']] = $row_p['dir'];
 
                     if (isset($subdirectorios[$row_p['id_item_menu']])) {

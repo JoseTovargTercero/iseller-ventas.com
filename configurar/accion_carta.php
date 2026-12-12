@@ -277,6 +277,7 @@ function es_venta_mayor($cart)
 function procesarOrden($conexion, $cart, $tipo = 'contado', $tipoVenta = 1, $pagoTipo = 0, $precioBs = 0, $precioCop = 0, $cliente = ['nombre' => '', 'cedula' => '', 'telefono' => ''], $idPedido = null, $pagosFraccionados = null, $fechaVentaPedido = null, $gastoEventual = null)
 {
     global $id_sucursal, $bss_id, $registro_clientes;
+    $limitarVentaSinStock = sp_limitar_venta_sin_stock($conexion, (int) $bss_id);
 
     if ($cart->total_items() <= 0 || empty($_SESSION['id'])) {
         echo json_encode(['status' => false, 'data' => 'No hay productos en el carrito']);
@@ -556,6 +557,9 @@ function procesarOrden($conexion, $cart, $tipo = 'contado', $tipoVenta = 1, $pag
                             $cantHijo
                         );
                         if ($faltanteHijo !== null) {
+                            if ($limitarVentaSinStock && $faltanteHijo > 0) {
+                                throw new Exception('No hay stock suficiente de «' . ($item['name'] ?? 'producto') . '» para completar la venta.');
+                            }
                             if ($faltanteHijo > 0) {
                                 sp_registrar($conexion, (int) $bss_id, $idHijo, (int) $id_sucursal, (float) $faltanteHijo);
                             }
@@ -569,6 +573,9 @@ function procesarOrden($conexion, $cart, $tipo = 'contado', $tipoVenta = 1, $pag
                         $resStockHijo = $stmtStock->get_result()->fetch_assoc();
                         $stockActualHijo = (float) ($resStockHijo['stock'] ?? 0);
                         $faltanteStockHijo = max(0, $cantHijo - $stockActualHijo);
+                        if ($limitarVentaSinStock && $faltanteStockHijo > 0) {
+                            throw new Exception('No hay stock suficiente de «' . ($item['name'] ?? 'producto') . '» para completar la venta.');
+                        }
                         $stockNuevoHijo = max(0, $stockActualHijo - $cantHijo);
 
                         $updateStmt->bind_param("siii", $stockNuevoHijo, $idHijo, $id_sucursal, $bss_id);
@@ -605,6 +612,9 @@ function procesarOrden($conexion, $cart, $tipo = 'contado', $tipoVenta = 1, $pag
                 $stockActualMayor = (float) ($result['stock'] ?? 0);
                 $descontarMayor = (float) $item['qty'] * (float) $item['cantidadPaca'];
                 $faltanteMayor = max(0, $descontarMayor - $stockActualMayor);
+                if ($limitarVentaSinStock && $faltanteMayor > 0) {
+                    throw new Exception('No hay stock suficiente de «' . ($item['name'] ?? 'producto') . '» para completar la venta.');
+                }
                 $stock = max(0, $stockActualMayor - $descontarMayor);
                 // se debe multiplicar por la cantidad
 
@@ -636,6 +646,9 @@ function procesarOrden($conexion, $cart, $tipo = 'contado', $tipoVenta = 1, $pag
                     $result = $stmtStock->get_result()->fetch_assoc();
                     $stockActualDetal = (float) ($result['stock'] ?? 0);
                     $faltanteDetal = max(0, (float) $item['qty'] - $stockActualDetal);
+                    if ($limitarVentaSinStock && $faltanteDetal > 0) {
+                        throw new Exception('No hay stock suficiente de «' . ($item['name'] ?? 'producto') . '» para completar la venta.');
+                    }
                     $stock = max(0, $stockActualDetal - (float) $item['qty']);
 
 
@@ -647,6 +660,9 @@ function procesarOrden($conexion, $cart, $tipo = 'contado', $tipoVenta = 1, $pag
                         sp_registrar($conexion, (int) $bss_id, (int) $item['id'], (int) $id_sucursal, $faltanteDetal);
                     }
                 } else if ($faltanteVariacion > 0) {
+                    if ($limitarVentaSinStock) {
+                        throw new Exception('No hay stock suficiente de «' . ($item['name'] ?? 'producto') . '» para completar la venta.');
+                    }
                     // Variaciones: lo que no se cubrió con propia/respaldo/padre
                     // queda como pendiente del producto vendido.
                     sp_registrar($conexion, (int) $bss_id, (int) $item['id'], (int) $id_sucursal, (float) $faltanteVariacion);

@@ -2,9 +2,9 @@
 /**
  * API del módulo Deducciones.
  *
- * Registra faltas o créditos por consumo de empleados para la semana en curso.
- * El cron de gastos recurrentes descuenta el total al pagar la nómina y luego
- * elimina estos registros.
+ * Registra faltas o créditos por consumo de empleados. Quedan pendientes hasta
+ * el próximo pago de la nómina del empleado; el cron de gastos recurrentes
+ * descuenta el total al pagar y luego elimina estos registros.
  */
 error_reporting(E_ALL & ~E_NOTICE & ~E_WARNING & ~E_DEPRECATED);
 ini_set('display_errors', '0');
@@ -98,13 +98,11 @@ if (!ded_asegurar_tabla($conexion)) {
 
 $accion = trim((string) ($_REQUEST['accion'] ?? 'listar'));
 
-/* ── Listado de la semana en curso ───────────────────────────────────── */
+/* ── Listado de deducciones pendientes ──────────────────────────────── */
 if ($accion === '' || $accion === 'listar') {
-    $semana = ded_semana_actual();
-
-    $where = "d.bss_id = ? AND d.semana = ?";
-    $tipos = 'is';
-    $params = [$bssId, $semana];
+    $where = "d.bss_id = ?";
+    $tipos = 'i';
+    $params = [$bssId];
     if ($sucursal > 0) {
         $where .= " AND d.id_sucursal = ?";
         $tipos .= 'i';
@@ -228,7 +226,7 @@ if ($accion === 'crear') {
     }
 
     $stmtEmp = $conexion->prepare(
-        "SELECT id, nombre, id_sucursal, recurrente_id
+        "SELECT id, nombre, id_sucursal, recurrente_id, tipo_pago, dia_ejecucion
            FROM empleados
           WHERE id = ? AND bss_id = ? AND activo = 1
           LIMIT 1"
@@ -252,28 +250,6 @@ if ($accion === 'crear') {
 
     $semana = ded_semana_actual();
     $fecha = date('Y-m-d');
-    $recurrenteId = (int) ($empleado['recurrente_id'] ?? 0);
-
-    // No permitir deducciones después de que la nómina de la semana ya se pagó.
-    if ($recurrenteId > 0) {
-        $stmtPago = $conexion->prepare(
-            "SELECT id FROM gastos
-              WHERE bss_id = ? AND recurrente_id = ? AND semana = ? AND estado = 'ACTIVO'
-              LIMIT 1"
-        );
-        if ($stmtPago) {
-            $stmtPago->bind_param('iis', $bssId, $recurrenteId, $semana);
-            $stmtPago->execute();
-            $yaPagada = $stmtPago->get_result()->num_rows > 0;
-            $stmtPago->close();
-            if ($yaPagada) {
-                ded_api_respuesta([
-                    'ok' => false,
-                    'message' => 'La nómina de esta semana ya fue pagada. No se pueden registrar deducciones.'
-                ], 409);
-            }
-        }
-    }
 
     $stmt = $conexion->prepare(
         "INSERT INTO deducciones
@@ -317,9 +293,9 @@ if ($accion === 'eliminar') {
         ded_api_respuesta(['ok' => false, 'message' => 'Deducción no válida.'], 400);
     }
 
-    $where = "id = ? AND bss_id = ? AND semana = ?";
-    $tipos = 'iis';
-    $params = [$id, $bssId, ded_semana_actual()];
+    $where = "id = ? AND bss_id = ?";
+    $tipos = 'ii';
+    $params = [$id, $bssId];
     if ($nivel === 2) {
         $where .= " AND id_sucursal = ?";
         $tipos .= 'i';

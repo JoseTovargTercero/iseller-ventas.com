@@ -12,6 +12,7 @@
 
 require_once __DIR__ . '/_pos_comun.php';
 require_once __DIR__ . '/../configurar/MembresiaHelper.php';
+require_once __DIR__ . '/../configurar/_stock_pendiente.php';
 
 exigirMetodo('POST');
 exigirApiKey();
@@ -112,7 +113,13 @@ if ((int)$u['nivel'] !== 1) {
 }
 
 // ── Configuración del negocio ──────────────────────────────────────────────────
-$configuracion = ['tickets' => 0, 'bs_ticket' => 0, 'cortes_caja' => 0, 'registro_clientes' => 0];
+$configuracion = [
+    'tickets' => 0,
+    'bs_ticket' => 0,
+    'cortes_caja' => 0,
+    'registro_clientes' => 0,
+    'limitar_venta_sin_stock' => 0,
+];
 $stmtC = $conexion->prepare(
     "SELECT tickets, bs_ticket, cortes_caja, registro_clientes
      FROM configuracion WHERE bss_id = ? ORDER BY id DESC LIMIT 1"
@@ -131,6 +138,10 @@ if ($stmtC) {
         ];
     }
 }
+
+// Modo de stock efectivo (excluyente con stock_pendiente). La app puede usar
+// esta bandera para bloquear en la caja productos sin existencia.
+$configuracion['limitar_venta_sin_stock'] = sp_limitar_venta_sin_stock($conexion, (int)$bssId) ? 1 : 0;
 
 $token = PosAuth::emitir($conexion, (int)$u['id'], $bssId, (int)$sucursal['id']);
 

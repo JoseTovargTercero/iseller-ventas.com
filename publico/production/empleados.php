@@ -39,6 +39,91 @@ if ($nivelUsuario == 1) {
             padding: 24px 28px !important;
         }
 
+        .emp-filter-bar {
+            display: flex;
+            align-items: flex-end;
+            flex-wrap: wrap;
+            gap: 12px;
+            padding: 14px 16px;
+            margin-bottom: 20px;
+            background: var(--dash-card);
+            border: 1px solid var(--dash-border);
+            border-radius: 14px;
+        }
+
+        .emp-filter-field {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            min-width: 240px;
+        }
+
+        .emp-filter-field label {
+            color: var(--dash-text-muted);
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: .4px;
+            text-transform: uppercase;
+        }
+
+        .emp-filter-select {
+            height: 36px;
+            padding: 8px 12px;
+            border: 1px solid var(--dash-border);
+            border-radius: 8px;
+            background: var(--dash-bg);
+            color: var(--dash-text);
+            font-size: 13px;
+        }
+
+        .emp-filter-select:focus {
+            outline: none;
+            border-color: var(--dash-mint);
+            box-shadow: 0 0 0 2px rgba(45, 212, 160, .12);
+        }
+
+        .emp-branch-row td {
+            padding: 10px 14px !important;
+            background: rgba(45, 212, 160, .045);
+            border-top: 1px solid rgba(45, 212, 160, .18);
+            border-bottom: 1px solid rgba(45, 212, 160, .18) !important;
+        }
+
+        .emp-branch-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        .emp-branch-name {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            color: var(--dash-text);
+            font-size: 12px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: .4px;
+        }
+
+        .emp-branch-name ion-icon {
+            color: var(--dash-mint);
+            font-size: 15px;
+        }
+
+        .emp-branch-total {
+            color: var(--dash-mint);
+            font-size: 11px;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+
+        .emp-branch-total b {
+            color: var(--dash-text);
+        }
+
         .kpi-row {
             display: grid;
             grid-template-columns: repeat(3, 1fr);
@@ -407,6 +492,20 @@ if ($nivelUsuario == 1) {
             <?php echo $topnav ?>
 
             <div class="right_col" role="main">
+                <?php if ($nivelUsuario == 1): ?>
+                    <div class="emp-filter-bar">
+                        <div class="emp-filter-field">
+                            <label for="sucursal-select">Sucursal</label>
+                            <select id="sucursal-select" class="emp-filter-select">
+                                <option value="0">Todas las sucursales</option>
+                                <?php foreach ($sucursales as $suc): ?>
+                                    <option value="<?= (int) $suc['id'] ?>"><?= htmlspecialchars($suc['nombre']) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                    </div>
+                <?php endif; ?>
+
                 <div class="kpi-row">
                     <div class="kpi-card">
                         <div class="kpi-top">
@@ -443,6 +542,31 @@ if ($nivelUsuario == 1) {
                             </div>
                         </div>
                         <div class="kpi-value" id="kpi-semanal">$0</div>
+                    </div>
+                </div>
+
+                <div class="dash-panel" style="margin-bottom:20px;">
+                    <div class="panel-header">
+                        <h6><ion-icon name="wallet-outline"></ion-icon>Pago total por sucursal</h6>
+                    </div>
+                    <div class="panel-body">
+                        <div class="table-responsive" style="padding:0 16px 16px;">
+                            <table class="dash-table" id="tabla-pago-sucursal">
+                                <thead>
+                                    <tr>
+                                        <th>Sucursal</th>
+                                        <th>Empleados activos</th>
+                                        <th style="text-align:right;">Pago total semanal</th>
+                                        <th style="text-align:right;">Pago total mensual</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="tbody-pago-sucursal">
+                                    <tr>
+                                        <td colspan="4" style="text-align:center;color:var(--dash-text-muted);">Cargando...</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
                     </div>
                 </div>
 
@@ -622,6 +746,84 @@ if ($nivelUsuario == 1) {
             return $('#sucursal-select').val() || 0;
         }
 
+        const fmtMoney = (valor) => '$' + (Number(valor) || 0).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+        const escHtml = (valor) => $('<span>').text(valor == null ? '' : valor).html();
+
+        function agruparPorSucursal(data) {
+            const grupos = new Map();
+
+            (data || []).forEach(function(e) {
+                const clave = String(e.id_sucursal || 0);
+                if (!grupos.has(clave)) {
+                    grupos.set(clave, {
+                        id_sucursal: clave,
+                        nombre: e.sucursal_nombre || 'Sin sucursal',
+                        empleados: [],
+                        activos: 0,
+                        semanal: 0,
+                        mensual: 0
+                    });
+                }
+
+                const grupo = grupos.get(clave);
+                grupo.empleados.push(e);
+
+                if (e.activo == 1) {
+                    const monto = parseFloat(e.monto_pago) || 0;
+                    grupo.activos++;
+                    if (e.tipo_pago === 'MENSUAL') {
+                        grupo.mensual += monto;
+                        grupo.semanal += monto / 4;
+                    } else {
+                        grupo.mensual += monto * 4;
+                        grupo.semanal += monto;
+                    }
+                }
+            });
+
+            return Array.from(grupos.values()).sort(function(a, b) {
+                return a.nombre.localeCompare(b.nombre, 'es');
+            });
+        }
+
+        function renderPagoSucursal(grupos) {
+            const tbody = $('#tbody-pago-sucursal');
+            tbody.empty();
+
+            if (!grupos.length) {
+                tbody.html('<tr><td colspan="4" style="text-align:center;color:var(--dash-text-muted);">No hay empleados registrados</td></tr>');
+                return;
+            }
+
+            let totalActivos = 0;
+            let totalSemanal = 0;
+            let totalMensual = 0;
+
+            grupos.forEach(function(g) {
+                totalActivos += g.activos;
+                totalSemanal += g.semanal;
+                totalMensual += g.mensual;
+
+                tbody.append(
+                    '<tr>'
+                    + '<td><strong>' + escHtml(g.nombre) + '</strong></td>'
+                    + '<td>' + g.activos + '</td>'
+                    + '<td style="text-align:right;">' + fmtMoney(g.semanal) + '</td>'
+                    + '<td style="text-align:right;">' + fmtMoney(g.mensual) + '</td>'
+                    + '</tr>'
+                );
+            });
+
+            tbody.append(
+                '<tr style="font-weight:700;background:rgba(45,212,160,.05);">'
+                + '<td>Total</td>'
+                + '<td>' + totalActivos + '</td>'
+                + '<td style="text-align:right;">' + fmtMoney(totalSemanal) + '</td>'
+                + '<td style="text-align:right;">' + fmtMoney(totalMensual) + '</td>'
+                + '</tr>'
+            );
+        }
+
         function cargarTabla() {
             $.ajax({
                 url: AJAX_URL,
@@ -631,64 +833,80 @@ if ($nivelUsuario == 1) {
             }).done(function(resp) {
                 if (resp.status !== 'ok') return;
                 todosEmpleados = resp.data;
-                renderTabla(resp.data);
+                const grupos = agruparPorSucursal(resp.data);
+                renderTabla(grupos);
                 calcularKPIs(resp.data);
+                renderPagoSucursal(grupos);
             });
         }
 
-        function renderTabla(data) {
+        function renderTabla(grupos) {
             const tbody = $('#tbody-empleados');
             tbody.empty();
 
-            if (data.length === 0) {
+            if (!grupos.length) {
                 tbody.html('<tr><td colspan="8" style="text-align:center;color:var(--dash-text-muted);">No hay empleados registrados</td></tr>');
                 return;
             }
 
             const DIAS = ['', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+            let contador = 0;
 
-            data.forEach(function(e, i) {
-                const monto = parseFloat(e.monto_pago).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-                const tipoLabel = e.tipo_pago === 'SEMANAL'
-                    ? '<span class="label label-primary">Semanal</span>'
-                    : '<span class="label label-warning">Mensual</span>';
-                const dia = e.tipo_pago === 'SEMANAL' ? (DIAS[e.dia_ejecucion] || e.dia_ejecucion) : 'Día ' + e.dia_ejecucion;
-                const estado = e.activo == 1
-                    ? '<span class="badge-on">Activo</span>'
-                    : '<span class="badge-off">Inactivo</span>';
-
-                const accVer = '<button type="button" class="btn-action" onclick="verDetalle(this)" title="Ver detalle">'
-                    + '<ion-icon name="eye-outline" style="font-size:15px;"></ion-icon></button>';
-                const accEditar = '<button type="button" class="btn-action" onclick="editarEmpleado(this)" title="Editar">'
-                    + '<ion-icon name="create-outline" style="font-size:15px;"></ion-icon></button>';
-                const accToggle = e.activo == 1
-                    ? '<button type="button" class="btn-action btn-danger" onclick="toggleEmpleado(' + e.id + ', 0)" title="Desactivar">'
-                    + '<ion-icon name="ban-outline" style="font-size:15px;"></ion-icon></button>'
-                    : '<button type="button" class="btn-action" onclick="toggleEmpleado(' + e.id + ', 1)" title="Activar">'
-                    + '<ion-icon name="checkmark-outline" style="font-size:15px;"></ion-icon></button>'
-                    + '<button type="button" class="btn-action btn-danger" onclick="eliminarEmpleado(' + e.id + ')" title="Eliminar">'
-                    + '<ion-icon name="trash-outline" style="font-size:15px;"></ion-icon></button>';
-
-                const detalle = {
-                    id: e.id, nombre: e.nombre, rol: e.rol, tipo_pago: e.tipo_pago,
-                    monto_pago: monto,
-                    dia_texto: dia, sucursal: e.sucursal_nombre || '—',
-                    activo: e.activo, observacion: e.observacion || ''
-                };
-                const detalleStr = $('<div>').text(JSON.stringify(detalle)).html();
-
+            grupos.forEach(function(grupo) {
                 tbody.append(
-                    '<tr data-detalle=\'' + detalleStr + '\'>'
-                    + '<td>' + (i + 1) + '</td>'
-                    + '<td><strong>' + $('<span>').text(e.nombre).html() + '</strong></td>'
-                    + '<td>' + $('<span>').text(e.rol).html() + '</td>'
-                    + '<td>' + tipoLabel + '</td>'
-                    + '<td style="text-align:right;"><strong>$ ' + monto + '</strong></td>'
-                    + '<td>' + dia + '</td>'
-                    + '<td>' + estado + '</td>'
-                    + '<td style="text-align:center;">' + accVer + accEditar + accToggle + '</td>'
-                    + '</tr>'
+                    '<tr class="emp-branch-row"><td colspan="8">'
+                    + '<div class="emp-branch-head">'
+                    + '<span class="emp-branch-name"><ion-icon name="storefront-outline"></ion-icon>' + escHtml(grupo.nombre) + '</span>'
+                    + '<span class="emp-branch-total"><b>' + grupo.activos + '</b> activos · <b>' + fmtMoney(grupo.semanal) + '</b> semanal · <b>' + fmtMoney(grupo.mensual) + '</b> mensual</span>'
+                    + '</div>'
+                    + '</td></tr>'
                 );
+
+                grupo.empleados.forEach(function(e) {
+                    contador++;
+                    const monto = parseFloat(e.monto_pago).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+                    const tipoLabel = e.tipo_pago === 'SEMANAL'
+                        ? '<span class="label label-primary">Semanal</span>'
+                        : '<span class="label label-warning">Mensual</span>';
+                    const dia = e.tipo_pago === 'SEMANAL' ? (DIAS[e.dia_ejecucion] || e.dia_ejecucion) : 'Día ' + e.dia_ejecucion;
+                    const estado = e.activo == 1
+                        ? '<span class="badge-on">Activo</span>'
+                        : '<span class="badge-off">Inactivo</span>';
+
+                    const accVer = '<button type="button" class="btn-action" onclick="verDetalle(this)" title="Ver detalle">'
+                        + '<ion-icon name="eye-outline" style="font-size:15px;"></ion-icon></button>';
+                    const accEditar = '<button type="button" class="btn-action" onclick="editarEmpleado(this)" title="Editar">'
+                        + '<ion-icon name="create-outline" style="font-size:15px;"></ion-icon></button>';
+                    const accToggle = e.activo == 1
+                        ? '<button type="button" class="btn-action btn-danger" onclick="toggleEmpleado(' + e.id + ', 0)" title="Desactivar">'
+                        + '<ion-icon name="ban-outline" style="font-size:15px;"></ion-icon></button>'
+                        : '<button type="button" class="btn-action" onclick="toggleEmpleado(' + e.id + ', 1)" title="Activar">'
+                        + '<ion-icon name="checkmark-outline" style="font-size:15px;"></ion-icon></button>'
+                        + '<button type="button" class="btn-action btn-danger" onclick="eliminarEmpleado(' + e.id + ')" title="Eliminar">'
+                        + '<ion-icon name="trash-outline" style="font-size:15px;"></ion-icon></button>';
+
+                    const detalle = {
+                        id: e.id, nombre: e.nombre, rol: e.rol, tipo_pago: e.tipo_pago,
+                        monto_pago: monto,
+                        dia_ejecucion: e.dia_ejecucion,
+                        dia_texto: dia, sucursal: e.sucursal_nombre || '—',
+                        activo: e.activo, observacion: e.observacion || ''
+                    };
+                    const detalleStr = $('<div>').text(JSON.stringify(detalle)).html();
+
+                    tbody.append(
+                        '<tr data-detalle=\'' + detalleStr + '\'>'
+                        + '<td>' + contador + '</td>'
+                        + '<td><strong>' + escHtml(e.nombre) + '</strong></td>'
+                        + '<td>' + escHtml(e.rol) + '</td>'
+                        + '<td>' + tipoLabel + '</td>'
+                        + '<td style="text-align:right;"><strong>$ ' + monto + '</strong></td>'
+                        + '<td>' + dia + '</td>'
+                        + '<td>' + estado + '</td>'
+                        + '<td style="text-align:center;">' + accVer + accEditar + accToggle + '</td>'
+                        + '</tr>'
+                    );
+                });
             });
         }
 
@@ -846,6 +1064,7 @@ if ($nivelUsuario == 1) {
 
         $(document).ready(function() {
             toggleDiaEjecucion();
+            $('#sucursal-select').on('change', cargarTabla);
             cargarTabla();
         });
     </script>

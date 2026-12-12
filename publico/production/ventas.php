@@ -28,6 +28,38 @@ $bss_id = $_SESSION['bss_id'];
 $sucursal = $_SESSION['sucursal'];
 $sucursal_nombre = '';
 
+require_once('../../configurar/_permiso_busqueda_barcode.php');
+
+// Por defecto todos los usuarios estándar pueden buscar productos con código
+// de barras. Si el administrador quita el permiso, la búsqueda manual solo
+// mostrará productos sin código de barras real.
+$puede_buscar_codigo_barras = true;
+if ((int) $_SESSION['nivel'] !== 1) {
+    $pbcPermisoId = pbc_permiso_id($conexion);
+    if ($pbcPermisoId > 0) {
+        $puede_buscar_codigo_barras = pbc_usuario_tiene_permiso($conexion, (int) $usuario_id, $pbcPermisoId);
+    }
+}
+
+require_once('../../configurar/_stock_pendiente.php');
+sp_asegurar_columna_limitar_venta($conexion);
+
+$limitar_venta_sin_stock = 0;
+$stmtConfigStock = $conexion->prepare("SELECT limitar_venta_sin_stock, stock_pendiente FROM negocio WHERE id = ? LIMIT 1");
+if ($stmtConfigStock) {
+    $stmtConfigStock->bind_param('i', $bss_id);
+    $stmtConfigStock->execute();
+    $filaConfigStock = $stmtConfigStock->get_result()->fetch_assoc();
+    $stmtConfigStock->close();
+    $limitar_venta_sin_stock = (
+        (int) ($filaConfigStock['limitar_venta_sin_stock'] ?? 0) === 1
+        && (int) ($filaConfigStock['stock_pendiente'] ?? 0) !== 1
+    ) ? 1 : 0;
+}
+
+// Refleja el stock real antes de listar: descuenta pendientes antiguos si los hay.
+sp_sincronizar($conexion, (int) $bss_id);
+
 
 
 
@@ -174,6 +206,7 @@ $sql = "SELECT
             p.cantidad_unidades,
             p.mayor,
             p.es_combo,
+            p.id_producto_relacionado,
             p.id,
             s.stock,
             p.codigo_barras,
@@ -231,6 +264,7 @@ if ($result->num_rows > 0) {
         $nombre = preg_replace('/[^A-Za-z0-9\s]/', '', $nombre);
         $precios = $calculadora->calcularPrecios($row);
         $codigo = trim($row['codigo_barras']);
+        $barcodeReal = pbc_codigo_barras_real($codigo);
 
         // Formatear nombre
         /* PRODUCTOS PARA LA BUSQUEDA */
@@ -299,9 +333,11 @@ if ($result->num_rows > 0) {
             'nombre' => $row['nombre'],
             'cantidad_unidades' => $row['cantidad_unidades'],
             'codigo' => $row['codigo_barras'],
+            'barcode_real' => $barcodeReal ? 1 : 0,
             'foto' => $imgRef,
             'mayor' => $mayor,
             'es_combo' => $esCombo,
+            'es_variacion' => (int)($row['id_producto_relacionado'] ?? 0) > 0,
             'combo_items' => $comboItemsProd,
             'origen' => $row['origen'], // 'v' venezolano / 'c' colombiano (para conversión por producto)
             "precio_dolar_visible" => $precios['precio_venta_dolar'], // Precio de Venta
@@ -323,7 +359,7 @@ if ($result->num_rows > 0) {
         //  PARA LA BUSQUEDA POR CODIGO DE BARRA  
         // Quien puede vender al mayor también puede escanear sus códigos; el modo
         // del buscador decide cuáles se muestran.
-        if (strlen($codigo) > 5 && ($puede_vender_al_mayor || $row['mayor'] != '1')) {
+        if ($barcodeReal && ($puede_vender_al_mayor || $row['mayor'] != '1')) {
 
 
             $data["$codigo"] = [
@@ -1440,6 +1476,31 @@ $stmt->close();
         padding: 10px 2px;
     }
 
+    /* Aviso para usuarios sin permiso de búsqueda por código de barras */
+    .pos-search-limit {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        margin: 0 0 12px;
+        padding: 10px 12px;
+        border: 1px solid rgba(245, 180, 91, .35);
+        border-radius: 10px;
+        background: rgba(245, 180, 91, .08);
+        color: #f5b45b;
+        font-size: 12.5px;
+        line-height: 1.45;
+    }
+
+    .pos-search-limit ion-icon {
+        font-size: 16px;
+        flex-shrink: 0;
+        margin-top: 1px;
+    }
+
+    .pos-search-limit b {
+        color: #ffd08a;
+    }
+
     #tabla_resultado_codigo_producto td.thumb-cell {
         width: 48px;
         padding: 4px !important;
@@ -2515,6 +2576,11 @@ $stmt->close();
                 cortes_caja: <?php echo json_encode($cortes_caja) ?>
             }
 
+            const limitarVentaSinStock = <?php echo (int) $limitar_venta_sin_stock ?>;
+
+            // Permiso para buscar productos con código de barras real.
+            const puedeBuscarCodigoBarras = <?php echo $puede_buscar_codigo_barras ? 'true' : 'false'; ?>;
+
 
             // Obtener clientes
             const clientes = <?php echo json_encode($clientes, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>;
@@ -2959,8 +3025,15 @@ $stmt->close();
             }
 
             /* buscador de productos */
-            const codigos_indexados = Object.values(productos);
-            const productos_indexados = Object.values(productos_por_id);
+            // Los productos con código de barras real solo se pueden buscar si
+            // el usuario conserva el permiso correspondiente.
+            function esProductoVisibleBusqueda(p) {
+                return puedeBuscarCodigoBarras || !Number(p && p.barcode_real);
+            }
+
+            const codigos_indexados = puedeBuscarCodigoBarras ? Object.values(productos) : [];
+            const productos_indexados = Object.values(productos_por_id)
+                .filter(esProductoVisibleBusqueda);
 
             // Instanciar Fuse con configuración mínima y precisa
             const fuse = new Fuse(productos_indexados, {
@@ -2986,6 +3059,32 @@ $stmt->close();
             const buscarCodigoFuse = codigo => fuseCodigos.search(codigo).map(r => r.item).filter(esProductoDelModo);
 
             /* buscador de productos */
+
+            // Aviso visible en el buscador cuando el usuario no puede buscar
+            // productos con código de barras.
+            function mostrarAvisoBusquedaLimitada() {
+                if (puedeBuscarCodigoBarras) return;
+
+                const search = document.getElementById('search');
+                if (search && !search.dataset.placeholderLimitado) {
+                    search.dataset.placeholderLimitado = '1';
+                    search.placeholder = 'Buscar producto sin código de barras';
+                }
+
+                const body = document.getElementById('modal-body');
+                const section = search ? search.closest('section') : null;
+                if (!body || !section || document.getElementById('pos-search-limit')) return;
+
+                const aviso = document.createElement('div');
+                aviso.id = 'pos-search-limit';
+                aviso.className = 'pos-search-limit';
+                aviso.innerHTML = '<ion-icon name="lock-closed-outline"></ion-icon>' +
+                    '<span>Tienes una limitación para buscar productos: solo se muestran los que <b>no tienen código de barras</b>. La búsqueda por código de barras está deshabilitada.</span>';
+                section.insertAdjacentElement('afterend', aviso);
+            }
+
+            mostrarAvisoBusquedaLimitada();
+            document.addEventListener('DOMContentLoaded', mostrarAvisoBusquedaLimitada);
 
 
 
@@ -4256,6 +4355,11 @@ $stmt->close();
 
             // Se usa para el modo lector
             function buscarProducto(lectura, modo) {
+                if (!puedeBuscarCodigoBarras) {
+                    Alerta.toast('warning', 'Tienes una limitación: no puedes buscar productos con código de barras. Busca por nombre los productos sin código.');
+                    return;
+                }
+
                 const codigo = parseFloat(lectura.trim().replace(/[^0-9]/g, '')); // Eliminar caracteres no numéricos
                 console.log(String(codigo))
 
@@ -4383,6 +4487,11 @@ $stmt->close();
                         </button>
                     ` : '';
 
+                    const disponible = disponibilidadVenta(item);
+                    const sinStockLimitado = Number(limitarVentaSinStock) === 1
+                        && disponible !== null
+                        && disponible <= 0;
+
                     const marcaEspecial = especial ? '<span class="badge bg-info ms-1">Especial</span>' : '';
 
                     $("#tabla_resultado_codigo_producto").append(`
@@ -4422,7 +4531,8 @@ $stmt->close();
                                     data-P_P="${precioP}"
                                     data-P_B="${precioB}"
                                     data-mayor="${item.mayor}"
-                                    data-cantidad_por_mayor="${item.cantidadPaca}">
+                                    data-cantidad_por_mayor="${item.cantidadPaca}"
+                                    ${sinStockLimitado ? 'disabled title="Sin stock disponible"' : ''}>
                                     <i class="fa fa-shopping-cart"></i>
                                 </button>
                             </td>
@@ -4580,7 +4690,7 @@ $stmt->close();
             function renderTopVendidos() {
                 const cont = document.getElementById('posTopVendidos');
                 if (!cont) return;
-                topVendidosVisibles = topVendidosTodos.filter(esProductoDelModo).slice(0, 9);
+                topVendidosVisibles = topVendidosTodos.filter(esProductoDelModo).filter(esProductoVisibleBusqueda).slice(0, 9);
                 if (!topVendidosVisibles.length) {
                     cont.innerHTML = '<div class="pos-top-vacio">Aún no hay ventas suficientes para mostrar los más vendidos.</div>';
                 } else {
@@ -4939,20 +5049,37 @@ $stmt->close();
             }
 
 
+            // Disponibilidad que se puede vender desde el POS, expresada en la
+            // misma unidad con la que se agrega al carrito (pacas si es al mayor,
+            // kg/und si es detal). Devuelve null cuando no se puede calcular en el
+            // cliente (variaciones: su stock se resuelve en el servidor).
+            function disponibilidadVenta(producto) {
+                if (!producto) return null;
+                const stock = Number(producto.stock) || 0;
+                // Los productos por canal ya traen la disponibilidad en su unidad
+                // de venta (kg o pacas), no en unidades base.
+                if (producto.modo_control === 'CANAL') return stock;
+                if (String(producto.mayor) === '1') {
+                    const paca = Math.max(1, Number(producto.cantidadPaca) || 1);
+                    return Math.floor(stock / paca + 0.0000001);
+                }
+                if (producto.es_variacion) return null;
+                return stock;
+            }
+
             // REVISADO
             async function addtocarJS(id, dolarventa_p, pesoventa_p, bolivarventa_p, mayor, cantidad_por_mayor, cantidad_scann = null) {
                 const inputCantidad = document.querySelector(`input[data-cantidad-id="${id}"]`);
                 let cant = inputCantidad ? parseFloat(inputCantidad.value) : 1;
 
 
-                // verifica que cantidad_scann sea un numero
+                // verifica que la cantidad sea un numero válido
+                if (cantidad_scann != null) cant = parseFloat(cantidad_scann);
+
                 if (isNaN(cant) || cant <= 0) {
                     Alerta.toast('error', 'Cantidad inválida. Debe ser un número mayor a 0.');
                     return;
                 }
-
-
-                if (cantidad_scann != null) cant = parseFloat(cantidad_scann);
 
                 if (!productos_por_id[id]) {
                     console.error(`Producto con ID ${id} no encontrado.`);
@@ -4961,6 +5088,20 @@ $stmt->close();
                 const idPedido = id.toString(); // Asegurarse de que el ID sea una cadena
 
                 const producto = productos_por_id[idPedido];
+
+                const disponible = disponibilidadVenta(producto);
+                if (Number(limitarVentaSinStock) === 1 && disponible !== null) {
+                    const cantidadActual = carritoActivo[idPedido] ? Number(carritoActivo[idPedido].qty) || 0 : 0;
+                    const cantidadNueva = cantidadActual + Number(cant);
+                    if (disponible <= 0) {
+                        Alerta.toast('error', 'Este producto no tiene stock disponible para vender.');
+                        return;
+                    }
+                    if (cantidadNueva > disponible + 0.0001) {
+                        Alerta.toast('error', 'No hay stock suficiente. Disponible: ' + disponible + '.');
+                        return;
+                    }
+                }
 
                 if (carritoActivo[idPedido]) {
                     carritoActivo[idPedido].qty = Math.round((Number(carritoActivo[idPedido].qty) + Number(cant)) * 1000) / 1000;
@@ -4982,7 +5123,11 @@ $stmt->close();
                         priceBolivar: parseFloat(bolivarventa_p),
                         qty: cant,
                         mayor: mayor,
-                        cantidadPaca: cantidad_por_mayor,
+                        // El escáner envía "undefined" cuando el código no trae la
+                        // cantidad por paca: se toma la del catálogo ya cargado.
+                        cantidadPaca: (Number(cantidad_por_mayor) > 0
+                            ? Number(cantidad_por_mayor)
+                            : (Number(producto.cantidadPaca) || 1)),
                         es_combo: producto.es_combo || 0,
                         combo_items: producto.combo_items || [],
                         paso: Number(producto.paso) || 1,
@@ -5103,6 +5248,20 @@ $stmt->close();
                     if (carritoActivo[id]) {
                         const paso = Number(carritoActivo[id].paso) || 1;
                         if (accion === 'sumar') {
+                            if (Number(limitarVentaSinStock) === 1) {
+                                const disponible = disponibilidadVenta(productos_por_id[id]);
+                                if (disponible !== null) {
+                                    const cantidadNueva = Number(carritoActivo[id].qty) + paso;
+                                    if (disponible <= 0) {
+                                        Alerta.toast('error', 'Este producto no tiene stock disponible para vender.');
+                                        return;
+                                    }
+                                    if (cantidadNueva > disponible + 0.0001) {
+                                        Alerta.toast('error', 'No hay stock suficiente. Disponible: ' + disponible + '.');
+                                        return;
+                                    }
+                                }
+                            }
                             carritoActivo[id].qty = Math.round((Number(carritoActivo[id].qty) + paso) * 1000) / 1000;
                             await db.carritoActivo.put(carritoActivo[id]);
                         } else if (accion === 'restar') {

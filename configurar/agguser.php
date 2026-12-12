@@ -1,6 +1,7 @@
 <?php
 require_once('configuracion.php');
 require_once('session.php');
+require_once(__DIR__ . '/_permiso_busqueda_barcode.php');
 header('Content-Type: application/json');
 
 if (!isset($_SESSION['nivel']) || $_SESSION['nivel'] != 1) {
@@ -56,6 +57,15 @@ try {
    $stmt->bind_param("sssiiii", $nombre, $user, $contrasena_hashed, $nivel, $sucursal_asociada, $bss_id, $status);
 
    if ($stmt->execute()) {
+      $nuevoUsuarioId = (int) $stmt->insert_id;
+
+      // Los usuarios estándar reciben por defecto el permiso de búsqueda por
+      // código de barras. El administrador puede quitarlo luego.
+      if ((int) $nivel !== 1 && $nuevoUsuarioId > 0) {
+         $permisoBarcodeId = pbc_permiso_id($conexion, true, true);
+         pbc_asignar_a_usuario($conexion, $nuevoUsuarioId, $permisoBarcodeId);
+      }
+
       echo json_encode(['tipo' => 'success', 'mensaje' => 'Usuario registrado correctamente.']);
    } else {
       echo json_encode(['tipo' => 'error', 'mensaje' => 'Error al registrar usuario. ' . $stmt->error]);
