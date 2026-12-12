@@ -1282,3 +1282,65 @@ h1, h2, h3, h4, h5, h6 {
 .pointer {
     cursor: pointer;
 }
+
+/* Badge "Descargar en Google Play": negro y con el triángulo de Play para que
+   se reconozca de inmediato como enlace a la tienda de Android. */
+.btn-play-store {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    height: 40px;
+    padding: 0 16px;
+    background: #0d0d0d;
+    color: #fff;
+    border: 1px solid #0d0d0d;
+    border-radius: 12px;
+    line-height: 1;
+    text-decoration: none;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.18);
+    transition: transform 0.15s ease, background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.btn-play-store:hover,
+.btn-play-store:focus-visible {
+    background: #263238;
+    color: #fff;
+    transform: translateY(-1px);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.24);
+}
+
+.btn-play-store i {
+    font-size: 1.4rem;
+    color: #fff;
+}
+
+.btn-play-store-text {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    line-height: 1.1;
+}
+
+.btn-play-store-text small {
+    font-size: 0.58rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    opacity: 0.8;
+}
+
+.btn-play-store-text strong {
+    font-size: 0.88rem;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+}
+
+@media (max-width: 640px) {
+    .btn-play-store {
+        height: 38px;
+        padding: 0 12px;
+    }
+
+    .btn-play-store-text strong {
+        font-size: 0.8rem;
+    }
+}
