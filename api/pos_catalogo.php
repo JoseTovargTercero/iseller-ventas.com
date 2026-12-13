@@ -99,9 +99,11 @@ $setTienda = listarArchivos($imgRoot . '/assets/img/tiendas/' . $bssId);
 $sql = "SELECT p.cantidad_unidades, p.origen, p.precio_compra, s.porcentaje, p.nombre, p.mayor,
                p.es_combo, p.id, s.stock, p.codigo_barras, np.foto_url,
                p.unidad, p.modo_control, pp.modo_control AS padre_modo,
-               l.kg_restante AS kg_res, lself.kg_restante AS kg_res_propio
+               l.kg_restante AS kg_res, lself.kg_restante AS kg_res_propio,
+               sb.stock AS stock_base
         FROM productos p
         INNER JOIN stock s ON p.id = s.id_producto
+        LEFT JOIN stock sb ON sb.id = s.id_stock AND sb.id_sucursal = s.id_sucursal AND sb.bss_id = s.bss_id
         LEFT JOIN negocio_productos np ON np.producto_id = p.id AND np.negocio_id = ?
         LEFT JOIN productos pp ON pp.id = p.id_producto_relacionado AND pp.mayor = 0
         LEFT JOIN lotes l ON l.padre_id = pp.id AND l.id_sucursal = s.id_sucursal
@@ -134,6 +136,10 @@ while ($fila = $res->fetch_assoc()) {
     } elseif ($esCanal) {
         $empaque = max(1.0, (float)$fila['cantidad_unidades']);
         $stock = $mayor ? floor($kgRes / $empaque) : $kgRes;
+    } elseif ($mayor) {
+        // La paca no lleva stock propio: se vende con las unidades del producto base
+        // enlazado (stock.id_stock). La app divide entre cantidad_unidades al vender.
+        $stock = (float)($fila['stock_base'] ?? 0);
     } else {
         $stock = (float)$fila['stock'];
     }

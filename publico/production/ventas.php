@@ -215,9 +215,11 @@ $sql = "SELECT
             pp.modo_control AS padre_modo,
             l.kg_restante AS kg_res,
             lself.kg_restante AS kg_res_propio,
+            sb.stock AS stock_base,
             np.foto_url
         FROM productos p
         INNER JOIN stock s ON p.id = s.id_producto
+        LEFT JOIN stock sb ON sb.id = s.id_stock AND sb.id_sucursal = s.id_sucursal AND sb.bss_id = s.bss_id
         LEFT JOIN negocio_productos np ON np.producto_id = p.id AND np.negocio_id = ?
         LEFT JOIN productos pp ON pp.id = p.id_producto_relacionado AND pp.mayor = 0
         LEFT JOIN lotes l ON l.padre_id = pp.id AND l.id_sucursal = s.id_sucursal
@@ -298,6 +300,9 @@ if ($result->num_rows > 0) {
         } elseif ($esCanal) {
             $empaque = max(1.0, (float)$row['cantidad_unidades']);
             $stockProducto = $mayor == 1 ? floor($kgRes / $empaque) : $kgRes;
+        } elseif ($mayor == 1) {
+            // La paca no lleva stock propio: manda el del producto base (stock.id_stock).
+            $stockProducto = (float)($row['stock_base'] ?? 0);
         } else {
             $stockProducto = $row['stock'];
         }
