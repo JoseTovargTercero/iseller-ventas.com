@@ -9,7 +9,7 @@
  *
  * Uso CLI:
  *   php informe_auditoria_carne.php --desde="2026-12-07 15:18" --hasta="2026-12-12 23:59" \
- *       --sucursal_nombre="Loreanny Hernandez 1" --stock_inicial=0 > informe.html
+ *       --sucursal_nombre="Loreanny Hernandez 1" --stock_total=0 > informe.html
  *
  * El informe se limita al producto "Carne de res" y su subproducto directo
  * "Carne Molida". Cualquier otro producto se ignora.
@@ -225,7 +225,7 @@ if ($desde > $hasta) {
     $hasta = $tmp;
 }
 
-$stockInicial = (float) str_replace(',', '.', par('stock_inicial', '0'));
+$stockPeriodo = (float) str_replace(',', '.', par('stock_total', par('stock_inicial', '0')));
 
 $bssId = (int) ($_SESSION['bss_id'] ?? 0);
 if ($bssId <= 0) {
@@ -766,46 +766,9 @@ foreach ($stockActual as $fila) {
     $stockTotal += (float) $fila['stock'];
 }
 
-$entradasInv = ['compras' => 0.0, 'ajustes' => 0.0, 'traslados' => 0.0, 'asignaciones' => 0.0];
-$salidasInv = ['ajustes' => 0.0, 'traslados' => 0.0, 'asignaciones' => 0.0];
-
-foreach ($movAjustes as $fila) {
-    if (($fila['direccion'] ?? '') === 'ENTRADA') {
-        $entradasInv['ajustes'] += (float) $fila['cantidad'];
-    } else {
-        $salidasInv['ajustes'] += (float) $fila['cantidad'];
-    }
-}
-
-foreach ($movTraslados as $fila) {
-    $origen = (int) $fila['sucursal_origen'];
-    $destino = (int) $fila['sucursal_destino'];
-    if ($origen === $sucursalId && $destino !== $sucursalId) {
-        $salidasInv['traslados'] += (float) $fila['cantidad'];
-    } elseif ($destino === $sucursalId && $origen !== $sucursalId) {
-        $entradasInv['traslados'] += (float) $fila['cantidad'];
-    }
-}
-
-foreach ($movAsignaciones as $fila) {
-    $origen = (int) $fila['sucursal_origen'];
-    $destino = (int) $fila['sucursal_destino'];
-    if ($origen === $sucursalId && $destino !== $sucursalId) {
-        $salidasInv['asignaciones'] += (float) $fila['cantidad'];
-    } elseif ($destino === $sucursalId && $origen !== $sucursalId) {
-        $entradasInv['asignaciones'] += (float) $fila['cantidad'];
-    }
-}
-
-foreach ($comprasCarne as $fila) {
-    $entradasInv['compras'] += (float) $fila['cantidad'];
-}
-
-$totalEntradas = $stockInicial + array_sum($entradasInv);
-$totalSalidas = $total['kg'] + array_sum($salidasInv);
-$stockEsperado = $totalEntradas - $totalSalidas;
-$faltante = $stockEsperado - $stockTotal;
-$hayBaseInventario = ($stockInicial > 0.0001) || (array_sum($entradasInv) > 0.0001);
+// Fórmula solicitada: stock total del período − ventas de carne − stock actual.
+$hayBaseInventario = $stockPeriodo > 0.0001;
+$faltante = $hayBaseInventario ? ($stockPeriodo - $stockTotal - $total['kg']) : 0.0;
 $costoPromedio = $total['kg'] > 0 ? $total['costo'] / $total['kg'] : 0.0;
 $valorFaltante = $faltante * $costoPromedio;
 
@@ -894,7 +857,7 @@ $qs = [
     'desde' => $desde,
     'hasta' => $hasta,
     'sucursal' => $sucursalId,
-    'stock_inicial' => $stockInicial,
+    'stock_total' => $stockPeriodo,
     'export' => 'csv',
 ];
 if ($claveRecibida !== '') {
@@ -1048,8 +1011,8 @@ foreach ($diagnostico['huerfanas'] as $fila) {
             <input id="f-hasta" type="datetime-local" name="hasta" value="<?= e(date('Y-m-d\TH:i', strtotime($hasta))) ?>">
         </div>
         <div>
-            <label for="f-stock">Stock inicial (kg)</label>
-            <input id="f-stock" type="number" step="0.001" name="stock_inicial" value="<?= e($stockInicial) ?>" title="Conteo físico de carne al momento indicado en Desde">
+            <label for="f-stock">Stock total del período (kg)</label>
+            <input id="f-stock" type="number" step="0.001" name="stock_total" value="<?= e($stockPeriodo) ?>" title="Cantidad total de carne tomada como base para el período auditado">
         </div>
         <div><button class="btn primary" type="submit">Generar informe</button></div>
     </form>
@@ -1068,22 +1031,21 @@ if ($total['tickets'] === 0) {
 }
 
 if (!$hayBaseInventario) {
-    $alertas[] = ['info', 'Faltante no calculable con los datos del período',
-        'No hay stock inicial ni entradas registradas (compras, asignaciones o traslados) dentro del rango. '
-        . 'El stock actual es ' . kg($stockTotal) . ' kg. Indica el stock inicial en el formulario '
-        . 'o amplía el rango para incluir las entradas y así calcular el faltante.'];
+    $alertas[] = ['info', 'Diferencia no calculable',
+        'No se indicó el stock total del período. El stock actual es ' . kg($stockTotal) . ' kg. '
+        . 'Indica el stock total del período en el formulario para calcular la diferencia no justificada.'];
 } elseif ($faltante > 0.05) {
-    $alertas[] = ['rojo', 'Faltante de inventario: ' . kg($faltante) . ' kg',
-        'Con stock inicial ' . kg($stockInicial) . ' kg, el stock esperado era ' . kg($stockEsperado)
-        . ' kg y el stock actual registrado es ' . kg($stockTotal) . ' kg. '
-        . 'Valor estimado del faltante al costo promedio: ' . usd($valorFaltante) . '.'];
+    $alertas[] = ['rojo', 'Diferencia no justificada: faltan ' . kg($faltante) . ' kg',
+        'Stock total del período: ' . kg($stockPeriodo) . ' kg − ventas: ' . kg($total['kg'])
+        . ' kg − stock actual: ' . kg($stockTotal) . ' kg = ' . kg($faltante) . ' kg. '
+        . 'Valor estimado al costo promedio: ' . usd($valorFaltante) . '.'];
 } elseif ($faltante < -0.05) {
-    $alertas[] = ['verde', 'Sobrante de inventario: ' . kg(abs($faltante)) . ' kg',
-        'El stock actual registrado supera en ' . kg(abs($faltante)) . ' kg al esperado. '
-        . 'Puede deberse a un stock inicial distinto de cero o a movimientos no registrados.'];
+    $alertas[] = ['verde', 'Diferencia no justificada: sobran ' . kg(abs($faltante)) . ' kg',
+        'El stock actual más lo vendido supera en ' . kg(abs($faltante)) . ' kg al stock total indicado. '
+        . 'Revisa si el stock total del período quedó por debajo de la cantidad real.'];
 } else {
     $alertas[] = ['verde', 'Inventario conciliado',
-        'Con los movimientos registrados y el stock inicial indicado no hay diferencia de inventario.'];
+        'Con el stock total del período, las ventas de carne y el stock actual no hay diferencia.'];
 }
 
 if ($huerfanasTotal > 0) {
@@ -1116,34 +1078,25 @@ if ($creditosPendientesUsd > 0) {
         <div class="kpi"><span>Dinero generado (Bs)</span><strong><?= nf($total['bs']) ?> Bs</strong><small>Referencia al precio de venta</small></div>
         <div class="kpi"><span>Costo de la carne</span><strong><?= usd($total['costo']) ?></strong><small>Utilidad <?= usd($total['utilidad']) ?></small></div>
         <div class="kpi"><span>Stock actual</span><strong><?= kg($stockTotal) ?> kg</strong><small><?= count($stockActual) ?> productos con fila de stock</small></div>
-        <div class="kpi"><span>Faltante no justificado</span><strong style="color:<?= !$hayBaseInventario ? 'var(--gris)' : ($faltante > 0.05 ? 'var(--rojo)' : 'var(--verde)') ?>"><?= $hayBaseInventario ? kg($faltante) . ' kg' : 'N/D' ?></strong><small><?= $hayBaseInventario ? usd($valorFaltante) . ' al costo promedio' : 'Falta stock inicial o entradas' ?></small></div>
+        <div class="kpi"><span>Diferencia no justificada</span><strong style="color:<?= !$hayBaseInventario ? 'var(--gris)' : ($faltante > 0.05 ? 'var(--rojo)' : 'var(--verde)') ?>"><?= $hayBaseInventario ? kg($faltante) . ' kg' : 'N/D' ?></strong><small><?= $hayBaseInventario ? usd($valorFaltante) . ' al costo promedio' : 'Indica el stock total del período' ?></small></div>
     </div>
 </div>
 
 <div class="card">
-    <h2>Conciliación de inventario <small>ventas + movimientos + stock actual</small></h2>
+    <h2>Conciliación de inventario <small>stock total − ventas − stock actual</small></h2>
     <div class="tw"><table>
-        <thead><tr><th>Concepto</th><th class="num">Kg</th><th>Origen del dato</th></tr></thead>
+        <thead><tr><th>Concepto</th><th class="num">Kg</th><th>Origen / cálculo</th></tr></thead>
         <tbody>
-            <tr><td>Stock inicial declarado</td><td class="num"><?= kg($stockInicial) ?></td><td class="nota">Parámetro del informe (por defecto 0)</td></tr>
-            <tr><td>Compras identificadas</td><td class="num"><?= kg($entradasInv['compras']) ?></td><td class="nota">Tabla compras, coincidencia por nombre de producto</td></tr>
-            <tr><td>Asignaciones recibidas</td><td class="num"><?= kg($entradasInv['asignaciones']) ?></td><td class="nota">Asignaciones aplicadas con destino esta sucursal</td></tr>
-            <tr><td>Traslados recibidos</td><td class="num"><?= kg($entradasInv['traslados']) ?></td><td class="nota">stock_traslados con destino esta sucursal</td></tr>
-            <tr><td>Ajustes de entrada</td><td class="num"><?= kg($entradasInv['ajustes']) ?></td><td class="nota">stock_ajustes con dirección ENTRADA</td></tr>
-            <tr class="total"><td>Total entradas</td><td class="num"><?= kg($totalEntradas) ?></td><td class="nota">Incluye el stock inicial</td></tr>
-            <tr><td>Ventas de carne</td><td class="num"><?= kg($total['kg']) ?></td><td class="nota">Órdenes válidas del período</td></tr>
-            <tr><td>Asignaciones enviadas</td><td class="num"><?= kg($salidasInv['asignaciones']) ?></td><td class="nota">Asignaciones aplicadas con origen esta sucursal</td></tr>
-            <tr><td>Traslados enviados</td><td class="num"><?= kg($salidasInv['traslados']) ?></td><td class="nota">stock_traslados con origen esta sucursal</td></tr>
-            <tr><td>Mermas y ajustes de salida</td><td class="num"><?= kg($salidasInv['ajustes']) ?></td><td class="nota">stock_ajustes con dirección SALIDA</td></tr>
-            <tr class="total"><td>Total salidas</td><td class="num"><?= kg($totalSalidas) ?></td><td class="nota">Ventas + movimientos de salida</td></tr>
-            <tr><td>Stock esperado</td><td class="num"><?= kg($stockEsperado) ?></td><td class="nota">Entradas − salidas</td></tr>
-            <tr><td>Stock actual registrado</td><td class="num"><?= kg($stockTotal) ?></td><td class="nota">Tabla stock de esta sucursal</td></tr>
-            <tr class="total"><td>Diferencia (faltante si es positiva)</td><td class="num" style="color:<?= !$hayBaseInventario ? 'var(--gris)' : ($faltante > 0.05 ? 'var(--rojo)' : 'var(--verde)') ?>"><?= $hayBaseInventario ? kg($faltante) : 'N/D' ?></td><td class="nota"><?= $hayBaseInventario ? 'Stock esperado − stock actual' : 'Falta stock inicial o entradas en el período' ?></td></tr>
+            <tr><td>Stock total del período</td><td class="num"><?= kg($stockPeriodo) ?></td><td class="nota">Cantidad indicada en el formulario</td></tr>
+            <tr><td>Ventas de carne</td><td class="num">−<?= kg($total['kg']) ?></td><td class="nota">Órdenes válidas del período</td></tr>
+            <tr><td>Stock actual registrado</td><td class="num">−<?= kg($stockTotal) ?></td><td class="nota">Tabla stock de esta sucursal</td></tr>
+            <tr class="total"><td>Diferencia no justificada</td><td class="num" style="color:<?= !$hayBaseInventario ? 'var(--gris)' : ($faltante > 0.05 ? 'var(--rojo)' : 'var(--verde)') ?>"><?= $hayBaseInventario ? kg($faltante) : 'N/D' ?></td><td class="nota"><?= $hayBaseInventario ? 'Stock total − ventas − stock actual' : 'Indica el stock total del período' ?></td></tr>
         </tbody>
     </table></div>
     <p class="nota" style="margin:10px 0 0">
-        <b>Fórmula:</b> stock esperado = stock inicial + compras + asignaciones recibidas + traslados recibidos + ajustes de entrada − ventas − asignaciones enviadas − traslados enviados − mermas. El faltante es lo que falta para cuadrar contra el stock actual.
-        Las compras se identifican por el nombre escrito en la compra (la tabla no guarda el id del producto) y las asignaciones/traslados por id o nombre histórico.
+        <b>Fórmula:</b> diferencia no justificada = stock total del período − ventas de carne − stock actual registrado.
+        Un valor positivo indica faltante; uno negativo indica sobrante o un stock total indicado por debajo de lo real.
+        Las compras, asignaciones, traslados y ajustes se muestran en la sección de movimientos como referencia, pero no se suman en esta fórmula.
     </p>
 </div>
 
@@ -1329,6 +1282,7 @@ if ($creditosPendientesUsd > 0) {
 
 <div class="card">
     <h2>Movimientos de inventario de carne <small>asignaciones, ajustes, traslados y compras</small></h2>
+    <p class="nota" style="margin:0 0 10px">Información de referencia: estos movimientos no se suman en la fórmula de diferencia no justificada.</p>
     <?php
     $filas = [];
     foreach ($movAsignaciones as $fila) {
@@ -1436,7 +1390,7 @@ if ($creditosPendientesUsd > 0) {
         <b>Cantidades:</b> se usa la cantidad registrada en cada línea de venta. En carnicería el POS guarda allí los kilos pesados aunque el producto esté marcado como UND; revisa la columna "Unidad" del detalle por producto.<br>
         <b>Dinero:</b> USD según precio de venta de la línea; Bs según el precio en bolívares guardado. El costo sale de la columna "precio" del artículo.<br>
         <b>Créditos:</b> se listan los créditos del período y los abonos registrados. Un crédito pagado tiene estado 1; pendiente, estado 2.<br>
-        <b>Stock inicial:</b> debe ser el conteo físico de carne al momento exacto indicado en "Desde". Si se deja en 0 y el período no tiene entradas, el faltante se muestra como N/D para no dar una cifra falsa.<br>
+        <b>Stock total del período:</b> es la cantidad total de carne que se toma como base para el período auditado. El informe le resta las ventas de carne y el stock actual para obtener la diferencia no justificada. Si se deja en 0, la diferencia se muestra como N/D.<br>
         <b>Stock actual:</b> es el stock que tiene hoy la sucursal. Para auditar un período ya cerrado hay que usar el stock final de ese día, no el actual.<br>
         <b>Zona horaria:</b> <?= e(date_default_timezone_get()) ?>. Las asignaciones y los ajustes se registran por fecha, no por hora; las compras y traslados sí usan fecha y hora.<br>
         <b>Limitaciones:</b> una venta anulada se borra de la base y no aparece aquí; solo quedan las marcadas con anulación pendiente. Las compras no guardan id de producto y se identifican por nombre.
