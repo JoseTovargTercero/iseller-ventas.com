@@ -11,9 +11,8 @@
  *   php informe_auditoria_carne.php --desde="2026-12-07 15:18" --hasta="2026-12-12 23:59" \
  *       --sucursal_nombre="Loreanny Hernandez 1" --stock_inicial=0 > informe.html
  *
- * El informe toma como "carne de res" los productos de la categoría 21 y sus
- * productos hijos (id_producto_relacionado), más cualquier producto cuyo nombre
- * sea carne de res / carne molida / res en canal.
+ * El informe se limita al producto "Carne de res" y su subproducto directo
+ * "Carne Molida". Cualquier otro producto se ignora.
  */
 
 $ES_CLI = PHP_SAPI === 'cli';
@@ -152,15 +151,17 @@ function usd($valor, int $decimales = 2): string
     return '$' . number_format((float) $valor, $decimales, ',', '.');
 }
 
-function es_nombre_carne(string $nombre): bool
+function normalizar_nombre_producto(string $nombre): string
 {
     $n = mb_strtolower(trim($nombre), 'UTF-8');
-    if (strpos($n, 'pollo') !== false) {
-        return false;
-    }
-    return strpos($n, 'carne de res') !== false
-        || strpos($n, 'carne molida') !== false
-        || strpos($n, 'res en canal') !== false;
+    $n = preg_replace('/\s+/', ' ', $n);
+    return $n ?? '';
+}
+
+function es_nombre_carne(string $nombre): bool
+{
+    $n = normalizar_nombre_producto($nombre);
+    return $n === 'carne de res' || $n === 'carne molida';
 }
 
 function tipo_pago(int $tipo): string
@@ -304,37 +305,31 @@ try {
         $mapaProductos[(int) $prod['id']] = $prod;
     }
 
-    $selector = par('productos', '');
-    if ($selector !== '') {
-        foreach (explode(',', $selector) as $parte) {
-            $id = (int) trim($parte);
-            if ($id > 0 && isset($mapaProductos[$id])) {
-                $idsCarne[$id] = true;
-            }
+    // Solo se auditan estos dos productos: el producto base "Carne de res" y
+    // su subproducto directo "Carne Molida". Cualquier otro producto se ignora.
+    $idsCarne = [];
+    $idsBaseCarne = [];
+
+    foreach ($productosNegocio as $prod) {
+        if (normalizar_nombre_producto((string) $prod['nombre']) === 'carne de res') {
+            $idsBaseCarne[(int) $prod['id']] = true;
         }
-    } else {
-        foreach ($productosNegocio as $prod) {
-            $nombreProd = mb_strtolower((string) $prod['nombre'], 'UTF-8');
-            if (((int) $prod['categoria'] === 21 && strpos($nombreProd, 'pollo') === false)
-                || es_nombre_carne((string) $prod['nombre'])) {
-                $idsCarne[(int) $prod['id']] = true;
-            }
+    }
+
+    foreach ($productosNegocio as $prod) {
+        $id = (int) $prod['id'];
+        $nombre = normalizar_nombre_producto((string) $prod['nombre']);
+        $relacionado = (int) ($prod['id_producto_relacionado'] ?? 0);
+
+        if ($nombre === 'carne de res') {
+            $idsCarne[$id] = true;
+        } elseif ($nombre === 'carne molida' && isset($idsBaseCarne[$relacionado])) {
+            $idsCarne[$id] = true;
         }
-        // Productos hijos (variaciones / presentaciones) de lo ya seleccionado.
-        for ($profundidad = 0; $profundidad < 5; $profundidad++) {
-            $agregado = false;
-            foreach ($productosNegocio as $prod) {
-                $relacionado = (int) ($prod['id_producto_relacionado'] ?? 0);
-                $id = (int) $prod['id'];
-                if ($relacionado > 0 && isset($idsCarne[$relacionado]) && !isset($idsCarne[$id])) {
-                    $idsCarne[$id] = true;
-                    $agregado = true;
-                }
-            }
-            if (!$agregado) {
-                break;
-            }
-        }
+    }
+
+    if (!$idsCarne) {
+        throw new RuntimeException('No se encontraron los productos "Carne de res" y "Carne Molida" en este negocio.');
     }
 
     $idsCarne = array_keys($idsCarne);
@@ -930,14 +925,6 @@ foreach ($diagnostico['huerfanas'] as $fila) {
     $huerfanasTotal += (float) $fila['usd'];
 }
 
-// Los huesos están en la misma categoría; se informan aparte para no inflar la carne.
-$kgSinHuesos = 0.0;
-foreach ($filasDetalle as $fila) {
-    if (strpos(mb_strtolower((string) $fila['producto']), 'hueso') === false) {
-        $kgSinHuesos += (float) $fila['cantidad'];
-    }
-}
-
 ?><!DOCTYPE html>
 <html lang="es">
 <head>
@@ -1124,7 +1111,7 @@ if ($creditosPendientesUsd > 0) {
     <?php endforeach; ?>
 
     <div class="kpis">
-        <div class="kpi"><span>Carne vendida</span><strong><?= kg($total['kg']) ?> kg</strong><small><?= (int) $total['tickets'] ?> tickets · sin huesos <?= kg($kgSinHuesos) ?> kg</small></div>
+        <div class="kpi"><span>Carne vendida</span><strong><?= kg($total['kg']) ?> kg</strong><small><?= (int) $total['tickets'] ?> tickets</small></div>
         <div class="kpi"><span>Dinero generado (USD)</span><strong><?= usd($total['usd']) ?></strong><small>Contado <?= usd($total['contado_usd']) ?> · Crédito <?= usd($total['credito_usd']) ?></small></div>
         <div class="kpi"><span>Dinero generado (Bs)</span><strong><?= nf($total['bs']) ?> Bs</strong><small>Referencia al precio de venta</small></div>
         <div class="kpi"><span>Costo de la carne</span><strong><?= usd($total['costo']) ?></strong><small>Utilidad <?= usd($total['utilidad']) ?></small></div>
@@ -1258,7 +1245,7 @@ if ($creditosPendientesUsd > 0) {
             echo implode(' · ', $nombres);
             ?>
         </p>
-        <p class="nota">Criterio: categoría 21 "Carne de res" + productos hijos enlazados + nombres "carne de res", "carne molida" o "res en canal".</p>
+        <p class="nota">Criterio: solo el producto «Carne de res» y su subproducto directo «Carne Molida». El resto de productos se ignora.</p>
     </details>
 </div>
 
@@ -1444,7 +1431,7 @@ if ($creditosPendientesUsd > 0) {
 <div class="card">
     <h2>Notas y criterios del informe</h2>
     <p class="nota">
-        <b>Alcance:</b> <?= e($nombreSucursal) ?>, ventas de carne de res (categoría 21, hijos y nombres equivalentes).<br>
+        <b>Alcance:</b> <?= e($nombreSucursal) ?>, ventas del producto «Carne de res» y su subproducto directo «Carne Molida».<br>
         <b>Estados incluidos:</b> 1 contado, 2 crédito, 4 al mayor. En las ventas al mayor se aplica el descuento guardado en la orden.<br>
         <b>Cantidades:</b> se usa la cantidad registrada en cada línea de venta. En carnicería el POS guarda allí los kilos pesados aunque el producto esté marcado como UND; revisa la columna "Unidad" del detalle por producto.<br>
         <b>Dinero:</b> USD según precio de venta de la línea; Bs según el precio en bolívares guardado. El costo sale de la columna "precio" del artículo.<br>
