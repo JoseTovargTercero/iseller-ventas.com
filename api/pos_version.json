@@ -1,6 +1,6 @@
 {
-    "sha256":  "e900e416374e1a992489f477da1e201f5c284dc599e81e645ff9b6b8f2f61681",
+    "sha256":  "490ad3fac328ac7596222058219892bec8439731a46deec0729a39e9b679268c",
     "archivo":  "pos_update.zip",
-    "version":  "1.0.9",
+    "version":  "1.0.10",
     "notas":  "cambios de seguridad."
 }
