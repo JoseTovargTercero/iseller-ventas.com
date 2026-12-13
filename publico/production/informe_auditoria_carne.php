@@ -652,25 +652,55 @@ try {
         [$bssId, $sucursalId, substr($desde, 0, 10), substr($hasta, 0, 10)]
     );
 
-    $movTraslados = q(
-        $conexion,
-        "SELECT id, id_producto, producto_nombre,
-                CAST(cantidad AS DECIMAL(18,4)) AS cantidad,
-                sucursal_origen, sucursal_destino, usuario_nombre, created_at
-         FROM stock_traslados
-         WHERE bss_id = ? AND created_at >= ? AND created_at <= ?
-           AND (sucursal_origen = ? OR sucursal_destino = ?)
-         ORDER BY created_at ASC, id ASC",
-        'iissi',
-        [$bssId, $desde, $hasta, $sucursalId, $sucursalId]
-    );
+    $movTraslados = [];
+    $tieneCreatedAtTraslados = false;
+    $resColTraslados = @$conexion->query("SHOW COLUMNS FROM stock_traslados LIKE 'created_at'");
+    if ($resColTraslados && $resColTraslados->num_rows > 0) {
+        $tieneCreatedAtTraslados = true;
+    }
+    if ($resColTraslados) {
+        $resColTraslados->free();
+    }
+
+    if ($tieneCreatedAtTraslados) {
+        $movTraslados = q(
+            $conexion,
+            "SELECT id, id_producto, producto_nombre,
+                    CAST(cantidad AS DECIMAL(18,4)) AS cantidad,
+                    sucursal_origen, sucursal_destino, usuario_nombre, created_at
+             FROM stock_traslados
+             WHERE bss_id = ? AND created_at >= ? AND created_at <= ?
+               AND (sucursal_origen = ? OR sucursal_destino = ?)
+             ORDER BY created_at ASC, id ASC",
+            'iissi',
+            [$bssId, $desde, $hasta, $sucursalId, $sucursalId]
+        );
+    }
+
+    // La columna created_at puede no existir en instalaciones antiguas de
+    // compras. Se usa la fecha registrada (fecha) o el día guardado (dia).
+    $tieneCreatedAtCompras = false;
+    $resColCompras = @$conexion->query("SHOW COLUMNS FROM compras LIKE 'created_at'");
+    if ($resColCompras && $resColCompras->num_rows > 0) {
+        $tieneCreatedAtCompras = true;
+    }
+    if ($resColCompras) {
+        $resColCompras->free();
+    }
+
+    $fechaCompraExpr = "COALESCE(STR_TO_DATE(c.fecha, '%d-%m-%Y %h:%i %p'), CONCAT(c.dia, ' 00:00:00'))";
+    if ($tieneCreatedAtCompras) {
+        $fechaCompraExpr = "COALESCE(STR_TO_DATE(c.fecha, '%d-%m-%Y %h:%i %p'), c.created_at, CONCAT(c.dia, ' 00:00:00'))";
+    }
 
     $comprasPeriodo = q(
         $conexion,
-        "SELECT id, producto, cod, cantidad, precio, created_at
-         FROM compras
-         WHERE bss_id = ? AND id_sucursal = ? AND created_at >= ? AND created_at <= ?
-         ORDER BY created_at ASC, id ASC",
+        "SELECT c.id, c.producto, c.cod, c.cantidad, c.precio,
+                $fechaCompraExpr AS created_at
+         FROM compras c
+         WHERE c.bss_id = ? AND c.id_sucursal = ?
+           AND $fechaCompraExpr >= ? AND $fechaCompraExpr <= ?
+         ORDER BY $fechaCompraExpr ASC, c.id ASC",
         'iiss',
         [$bssId, $sucursalId, $desde, $hasta]
     );
