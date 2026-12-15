@@ -709,7 +709,7 @@ function procesarOrden($conexion, $cart, $tipo = 'contado', $tipoVenta = 1, $pag
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ");
             $stmtC->bind_param(
-                "idssssiiiis",
+                "idsssiiisis",
                 $orderID,
                 $valorFinalVenta,
                 $precioBs,

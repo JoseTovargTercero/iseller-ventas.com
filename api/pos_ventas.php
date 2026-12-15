@@ -119,7 +119,7 @@ function procesarVenta($conexion, $venta, int $bssId, int $sucursalId, int $usua
     $created = date('Y-m-d H:i:s', $timestamp);
 
     $pagoTipo = (int)str_replace('option', '', $metodoPago);
-    $tipoVenta = ($despacho === 2) ? 2 : 1;
+    $tipoVenta = ($despacho === 2) ? 2 : (($despacho === 3) ? 3 : 1);
     $compraTipo = 1;
 
     $esMayor = false;
@@ -229,7 +229,7 @@ function procesarVenta($conexion, $venta, int $bssId, int $sucursalId, int $usua
             );
             if ($stmtC) {
                 $stmtC->bind_param(
-                    'idssssiiiis',
+                    'idsssiiisis',
                     $ordenId,
                     $totalUsd,
                     $totalBs,
@@ -275,7 +275,9 @@ function validarVenta($venta, string $idPedido): ?string
     if ($idPedido === '') {
         return 'Falta id_pedido.';
     }
-    if (empty($venta['metodo_pago']) || !is_string($venta['metodo_pago'])) {
+    // El crédito y los descuentos del POS web viajan con metodo_pago "0"
+    // (empty("0") es true en PHP; solo se rechaza vacío o ausente).
+    if (!isset($venta['metodo_pago']) || !is_string($venta['metodo_pago']) || trim($venta['metodo_pago']) === '') {
         return 'Falta metodo_pago.';
     }
     if (empty($venta['despacho'])) {
