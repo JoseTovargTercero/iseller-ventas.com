@@ -732,6 +732,23 @@ function canal_marcar_conciliado($conexion, int $loteId, int $bssId, bool $acept
 }
 
 /**
+ * Producto donde se registra el faltante de una variación/corte.
+ *
+ * Si se vendió una variación y no alcanzó su stock ni el respaldo, el faltante
+ * se cubre con el stock del padre; por eso el pendiente debe quedar en el padre
+ * para que se descuente cuando ingrese mercancía a él.
+ */
+function canal_producto_pendiente($conexion, int $productoId, int $bssId): int
+{
+    $producto = canal_info_producto($conexion, $productoId, $bssId);
+    if (!$producto || (string) ($producto['mayor'] ?? '0') === '1') {
+        return $productoId;
+    }
+    $padreId = (int) ($producto['id_producto_relacionado'] ?? 0);
+    return $padreId > 0 ? $padreId : $productoId;
+}
+
+/**
  * Descuenta una variación con cadena propia → respaldo → producto padre.
  * Devuelve cuánto no se pudo cubrir (0 si alcanzó) o null si el producto
  * no es una variación, para que el llamador use su descuento normal.

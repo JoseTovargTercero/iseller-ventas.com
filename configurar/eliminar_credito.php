@@ -44,14 +44,13 @@ if ($nivel === 2 && (int) $_SESSION['sucursal'] !== (int) $credito['id_sucursal'
 }
 
 $negocio = $credito['negocio'];
-$esMayor = (int) $credito['tipoCompra'] === 4;
 $abonosEliminados = 0;
 
 try {
     $conexion->begin_transaction();
 
     if ($devolverStock) {
-        devolverStockCredito($conexion, $orderId, $bss_id, $esMayor);
+        devolverStockCredito($conexion, $orderId, $bss_id);
     }
 
     $stmt = $conexion->prepare("DELETE FROM fracciones WHERE id_order = ? AND bss_id = ?");
@@ -97,7 +96,7 @@ responderCredito(true, 'Crédito y venta eliminados', [
  * Devuelve al stock lo que descontó la venta. Los combos devuelven a sus hijos
  * y las ventas al mayor por cantidad_unidades, igual que al registrarlas.
  */
-function devolverStockCredito($conexion, $orderId, $bssId, $esMayor)
+function devolverStockCredito($conexion, $orderId, $bssId)
 {
     $stmt = $conexion->prepare("SELECT product_id, quantity, id_sucursal FROM orden_articulos WHERE order_id = ?");
     $stmt->bind_param('i', $orderId);
@@ -110,7 +109,7 @@ function devolverStockCredito($conexion, $orderId, $bssId, $esMayor)
     $stmt->close();
 
     $stmtCombo = $conexion->prepare("SELECT producto_id, cantidad FROM combo_items WHERE combo_producto_id = ? AND bss_id = ?");
-    $stmtUnidades = $conexion->prepare("SELECT cantidad_unidades FROM productos WHERE id = ? LIMIT 1");
+    $stmtUnidades = $conexion->prepare("SELECT mayor, cantidad_unidades FROM productos WHERE id = ? LIMIT 1");
     $stmtSumar = $conexion->prepare("UPDATE stock SET stock = stock + ? WHERE id_producto = ? AND id_sucursal = ? AND bss_id = ?");
     $stmtIdStock = $conexion->prepare("SELECT id_stock FROM stock WHERE id_producto = ? AND id_sucursal = ? AND bss_id = ? LIMIT 1");
     $stmtSumarMayor = $conexion->prepare("UPDATE stock SET stock = stock + ? WHERE id = ? AND id_sucursal = ? AND bss_id = ?");
@@ -157,12 +156,14 @@ function devolverStockCredito($conexion, $orderId, $bssId, $esMayor)
             continue;
         }
 
-        if ($esMayor) {
+        // Se decide por producto, no por el tipoCompra de la orden: una orden
+        // mixta (detal + al mayor) no debe devolver stock al mayor a todas sus líneas.
+        $stmtUnidades->bind_param('i', $productoId);
+        $stmtUnidades->execute();
+        $filaU = $stmtUnidades->get_result()->fetch_assoc();
+        if ($filaU && (string) $filaU['mayor'] === '1') {
             // shortcut: usa cantidad_unidades actual; si cambió el tamaño de la paca, el stock devuelto no coincide con el histórico.
-            $stmtUnidades->bind_param('i', $productoId);
-            $stmtUnidades->execute();
-            $filaU = $stmtUnidades->get_result()->fetch_assoc();
-            $unidades = $filaU ? (float) $filaU['cantidad_unidades'] : 0.0;
+            $unidades = (float) $filaU['cantidad_unidades'];
             if ($unidades <= 0) {
                 continue;
             }
