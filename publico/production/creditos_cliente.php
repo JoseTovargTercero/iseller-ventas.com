@@ -2,6 +2,37 @@
 ob_start();
 require_once('includes/requires.php');
 
+/**
+ * Deja el teléfono en el formato que exige WhatsApp: código de país y
+ * número, solo dígitos (sin +, espacios ni guiones). Ej.: +58 412-1234567
+ * -> 584121234567. Devuelve '' si no es un número internacional válido.
+ */
+function normalizar_telefono_whatsapp($telefono): string
+{
+  $digitos = preg_replace('/\D+/', '', (string) $telefono);
+  if ($digitos === '') return '';
+  if (strpos($digitos, '00') === 0) $digitos = substr($digitos, 2);
+  if (preg_match('/^0(4\d{9})$/', $digitos, $m)) {
+    $digitos = '58' . $m[1];
+  } elseif (preg_match('/^580(4\d{9})$/', $digitos, $m)) {
+    $digitos = '58' . $m[1];
+  } elseif (preg_match('/^4\d{9}$/', $digitos)) {
+    $digitos = '58' . $digitos;
+  }
+  if (!preg_match('/^[1-9]\d{7,14}$/', $digitos)) return '';
+  if (strpos($digitos, '58') === 0 && !preg_match('/^584\d{9}$/', $digitos)) return '';
+  return $digitos;
+}
+
+function formatear_telefono_whatsapp(string $digitos): string
+{
+  if ($digitos === '') return '';
+  if (preg_match('/^58(4\d{2})(\d{7})$/', $digitos, $m)) {
+    return '+58 ' . $m[1] . '-' . $m[2];
+  }
+  return '+' . $digitos;
+}
+
 if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
   $topnav = topnav();
   $cliente = $_GET['cliente'];
@@ -40,14 +71,30 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
     }
   }
 
-  // Guarda el teléfono capturado en el Swal, solo si el cliente aún no tiene uno
+  // Guarda el teléfono capturado en el Swal con el formato que exige WhatsApp
   if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['telefono'])) {
     header('Content-Type: application/json');
-    $telefonoNuevo = trim($_POST['telefono']);
-    $stmtGuardar = $conexion->prepare("UPDATE clientes SET telefono = ? WHERE bss_id = ? AND (telefono IS NULL OR telefono = '') AND cedula = (SELECT cedula FROM creditos WHERE negocio = ? AND bss_id = ? AND estado = '2' AND cedula <> '' LIMIT 1)");
-    $stmtGuardar->bind_param('siis', $telefonoNuevo, $bss_id, $cliente, $bss_id);
-    echo json_encode(['success' => $stmtGuardar->execute()]);
-    $stmtGuardar->close();
+    $telefonoIngresado = is_string($_POST['telefono']) ? $_POST['telefono'] : '';
+    $digitosTelefono = normalizar_telefono_whatsapp($telefonoIngresado);
+    if ($digitosTelefono === '') {
+      echo json_encode([
+        'success' => false,
+        'message' => 'Teléfono inválido. Usa el formato internacional, ej.: +58 412-1234567'
+      ]);
+      exit;
+    }
+    $telefonoNuevo = formatear_telefono_whatsapp($digitosTelefono);
+    $stmtGuardar = null;
+    if ($cedulaCliente !== '') {
+      $stmtGuardar = $conexion->prepare("UPDATE clientes SET telefono = ? WHERE bss_id = ? AND cedula = ?");
+      if ($stmtGuardar) $stmtGuardar->bind_param('sis', $telefonoNuevo, $bss_id, $cedulaCliente);
+    } else {
+      $stmtGuardar = $conexion->prepare("UPDATE clientes SET telefono = ? WHERE bss_id = ? AND nombre = ?");
+      if ($stmtGuardar) $stmtGuardar->bind_param('sis', $telefonoNuevo, $bss_id, $cliente);
+    }
+    $ok = $stmtGuardar ? $stmtGuardar->execute() : false;
+    echo json_encode(['success' => $ok]);
+    if ($stmtGuardar) $stmtGuardar->close();
     exit;
   }
 ?>
@@ -1016,9 +1063,28 @@ function actualizarMetricasTiempo() {
   }
 }
 
-function normalizarTelefono(tel) {
-  const digitos = String(tel || '').replace(/\D/g, '');
-  return digitos.length >= 10 ? digitos : '';
+// Formato que exige WhatsApp: código de país + número, solo dígitos,
+// sin +, espacios ni ceros iniciales (ej.: +58 412-1234567 -> 584121234567).
+function normalizarTelefonoWhatsApp(tel) {
+  let digitos = String(tel || '').replace(/\D/g, '');
+  if (!digitos) return '';
+  if (digitos.startsWith('00')) digitos = digitos.slice(2);
+  if (/^0(4\d{9})$/.test(digitos)) {
+    digitos = '58' + digitos.slice(1);
+  } else if (/^580(4\d{9})$/.test(digitos)) {
+    digitos = '58' + digitos.slice(3);
+  } else if (/^4\d{9}$/.test(digitos)) {
+    digitos = '58' + digitos;
+  }
+  if (!/^[1-9]\d{7,14}$/.test(digitos)) return '';
+  if (digitos.startsWith('58') && !/^584\d{9}$/.test(digitos)) return '';
+  return digitos;
+}
+
+function formatearTelefonoWhatsApp(digitos) {
+  if (!digitos) return '';
+  const ve = digitos.match(/^58(4\d{2})(\d{7})$/);
+  return ve ? `+58 ${ve[1]}-${ve[2]}` : '+' + digitos;
 }
 
 function guardarTelefono(telefono) {
@@ -1051,22 +1117,53 @@ async function compartirWhatsApp() {
     Alerta.toast('info', 'Espera a que termine de cargar la deuda');
     return;
   }
-  let telefono = normalizarTelefono(telefonoCliente);
+  let telefono = normalizarTelefonoWhatsApp(telefonoCliente);
   if (!telefono) {
     const { value, isConfirmed } = await Swal.fire({
       title: 'Teléfono del cliente',
       input: 'tel',
       inputLabel: `Número de WhatsApp de ${cliente}`,
       inputPlaceholder: '+58 412-1234567',
-      inputAttributes: { inputmode: 'tel' },
+      inputAttributes: {
+        inputmode: 'tel',
+        autocomplete: 'tel',
+        maxlength: '20'
+      },
+      didOpen: () => {
+        const input = (Swal.getInput ? Swal.getInput() : null) || document.querySelector('.swal2-input');
+        if (!input) return;
+        // Solo permite +, dígitos, espacios y guiones; máximo 15 dígitos.
+        input.addEventListener('input', function() {
+          let resultado = '';
+          let digitos = 0;
+          for (const ch of this.value) {
+            if (ch >= '0' && ch <= '9') {
+              if (digitos >= 15) continue;
+              digitos++;
+              resultado += ch;
+            } else if (ch === '+' && resultado === '') {
+              resultado += '+';
+            } else if ((ch === ' ' || ch === '-') && resultado !== '') {
+              resultado += ch;
+            }
+          }
+          this.value = resultado;
+        });
+        input.addEventListener('blur', function() {
+          const normalizado = normalizarTelefonoWhatsApp(this.value);
+          if (normalizado) this.value = formatearTelefonoWhatsApp(normalizado);
+        });
+      },
       showCancelButton: true,
       confirmButtonText: 'Enviar',
       cancelButtonText: 'Cancelar',
-      inputValidator: v => normalizarTelefono(v) ? undefined : 'Ingresa un número válido (mín. 10 dígitos)'
+      inputValidator: v => normalizarTelefonoWhatsApp(v)
+        ? undefined
+        : 'Ingresa un número internacional válido, ej.: +58 412-1234567'
     });
     if (!isConfirmed) return;
-    telefono = normalizarTelefono(value);
-    guardarTelefono(value.trim());
+    telefono = normalizarTelefonoWhatsApp(value);
+    guardarTelefono(formatearTelefonoWhatsApp(telefono));
   }
   window.open(`https://wa.me/${telefono}?text=${encodeURIComponent(textoDeuda())}`, '_blank');
 }
