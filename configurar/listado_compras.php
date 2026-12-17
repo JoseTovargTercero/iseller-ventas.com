@@ -5,6 +5,11 @@ if (!isset($_SESSION["nivel"])) {
     exit;
 }
 
+require_once('_stock_previo.php');
+// Instalaciones existentes: crea la columna de observación si aún no existe.
+$comprasPreparadas = sp_asegurar_compras($conexion);
+$campoObservacion = $comprasPreparadas ? 'c.observacion' : 'NULL';
+
 $bssId = (int) $bss_id;
 $nivel = (int) ($_SESSION['nivel'] ?? 0);
 
@@ -17,7 +22,7 @@ if ($nivel === 2) {
 $filtroProducto = trim((string) ($_GET['producto'] ?? ''));
 $filtroUsuario  = trim((string) ($_GET['usuario'] ?? ''));
 
-$sql = "SELECT c.id, c.fecha, c.producto, c.cantidad, c.`user`, c.id_sucursal,
+$sql = "SELECT c.id, c.fecha, c.producto, c.cantidad, {$campoObservacion} AS observacion, c.`user`, c.id_sucursal,
                COALESCE(s.nombre, CONCAT('Sucursal #', c.id_sucursal)) AS sucursal_nombre
         FROM compras c
         LEFT JOIN sucursales s ON s.id = c.id_sucursal AND s.bss_id = c.bss_id
@@ -69,6 +74,10 @@ if ($query6 && $query6->num_rows > 0) {
         $fecha = htmlspecialchars((string) $row6["fecha"]);
         $producto = htmlspecialchars((string) $row6["producto"]);
         $cantidad = htmlspecialchars((string) $row6["cantidad"]);
+        $observacion = trim((string) ($row6["observacion"] ?? ''));
+        $observacionHtml = ($observacion !== '')
+            ? '<br><small class="text-muted">' . nl2br(htmlspecialchars($observacion), false) . '</small>'
+            : '';
         $usuario = trim((string) ($row6["user"] ?? ''));
         $usuario = $usuario !== '' ? htmlspecialchars($usuario) : '<span class="text-muted">Sin usuario</span>';
         $sucursalNombre = trim((string) ($row6["sucursal_nombre"] ?? ''));
@@ -80,7 +89,7 @@ if ($query6 && $query6->num_rows > 0) {
 
         $tabla6 .= <<<HTML
                 <tr class="even pointer">
-                    <td>{$producto}</td>
+                    <td>{$producto}{$observacionHtml}</td>
                     <td>{$cantidad}</td>
                     <td>{$usuario}</td>
                     <td>{$sucursalNombre}</td>

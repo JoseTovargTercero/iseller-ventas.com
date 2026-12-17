@@ -5,6 +5,7 @@ require_once('_validador_campos.php');
 require_once('_canal.php');
 require_once('_productos_precio_compra.php');
 require_once('_stock_auditoria.php');
+require_once('_stock_previo.php');
 
 header('Content-Type: application/json');
 
@@ -24,6 +25,14 @@ $porcentaje    = floatval($_POST['porcentaje']);
 $cantidadNueva = floatval($_POST['comprado']);
 $cantidadPP    = intval($_POST['cantidad']);
 $proveedor     = trim($_POST['proveedor']);
+// Observación opcional de la compra (texto libre, sin HTML).
+$observacionRaw = $_POST['observacion'] ?? '';
+$observacion   = is_string($observacionRaw) ? trim(strip_tags($observacionRaw)) : '';
+if (function_exists('mb_substr')) {
+    $observacion = mb_substr($observacion, 0, 500, 'UTF-8');
+} else {
+    $observacion = substr($observacion, 0, 500);
+}
 $sucursal      = $_SESSION["nivel"] == 1 ? (int) trim($_POST['sucursal']) : (int) $_SESSION["sucursal"];
 $bss_id        = (int) $_SESSION["bss_id"];
 $usuarioId     = (int) ($_SESSION['id'] ?? 0);
@@ -33,6 +42,10 @@ $usuarioId     = (int) ($_SESSION['id'] ?? 0);
 producto_asegurar_historial_precio($conexion);
 if (!sa_asegurar_tabla($conexion)) {
     echo json_encode(['success' => false, 'message' => 'No se pudo preparar la auditoría de stock.']);
+    exit;
+}
+if (!sp_asegurar_compras($conexion)) {
+    echo json_encode(['success' => false, 'message' => 'No se pudo preparar el registro del stock previo.']);
     exit;
 }
 
@@ -135,17 +148,19 @@ try {
     $sucursal
   );
 
-  // Registrar en historial de compras
+  // Registrar en historial de compras (incluye la existencia previa al sumar)
   $fechaActual = date('d-m-Y h:i a');
   $semana = date('Y-W');
   $mes = date('Y-m');
   $dia = date('Y-m-d');
   $usuario = $_SESSION['nombre'] ?? 'desconocido';
   $cantidadTexto = canal_numero($cantidadNueva);
+  $stockAnterior = (float) ($compra['stock_base'] ?? 0);
+  $stockNuevo = (float) ($compra['stock'] ?? 0);
 
-  $stmt = $conexion->prepare("INSERT INTO compras (status, cod, producto, precio, cantidad, CporPrecio, Porcentaje, fecha, user, semana, dia, mes, id_sucursal, bss_id)
-      VALUES (2, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-  $stmt->bind_param("sssssssssssss", $id, $nombreP, $precio, $cantidadTexto, $cantidadPP, $porcentaje, $fechaActual, $usuario, $semana, $dia, $mes, $sucursal, $bss_id);
+  $stmt = $conexion->prepare("INSERT INTO compras (status, cod, producto, observacion, precio, cantidad, CporPrecio, Porcentaje, fecha, user, semana, dia, mes, id_sucursal, bss_id, stock_anterior, stock_nuevo)
+      VALUES (2, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+  $stmt->bind_param("ssssssssssssssdd", $id, $nombreP, $observacion, $precio, $cantidadTexto, $cantidadPP, $porcentaje, $fechaActual, $usuario, $semana, $dia, $mes, $sucursal, $bss_id, $stockAnterior, $stockNuevo);
   $stmt->execute();
   $compraId = (int) $conexion->insert_id;
   $stmt->close();
@@ -168,6 +183,7 @@ try {
       'porcentaje'     => $porcentaje,
       'unidades_bulto' => $cantidadPP,
       'proveedor'      => $proveedor,
+      'observacion'    => $observacion,
       'compra_id'      => $compraId,
     ],
     'usuario_id'      => $usuarioId,
@@ -181,6 +197,7 @@ try {
   $response['success'] = true;
   $response['message'] = 'Producto actualizado. Stock: ' . canal_numero($compra['stock']);
   $response['stock'] = $compra['stock'];
+  $response['stock_anterior'] = $stockAnterior;
   echo json_encode($response);
 } catch (Throwable $e) {
   $conexion->rollback();

@@ -271,6 +271,11 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
                                 <label for="proveedor">Proveedor</label>
                                 <input type="text" id="proveedor" name="proveedor" placeholder="Nombre del proveedor" required="required" class="form-control">
                             </div>
+
+                            <div class="form-group mb-3">
+                                <label for="observacion">Observación <small class="text-muted">(opcional)</small></label>
+                                <textarea id="observacion" name="observacion" class="form-control" rows="2" maxlength="500" placeholder="Nota opcional sobre esta compra"></textarea>
+                            </div>
                         </div>
                         <div class="modal-footer">
                             <button type="button" class="btn btn-secondary" data-dismiss="modal">Cerrar</button>
@@ -384,6 +389,10 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
                 if (comprado) comprado.placeholder = 'Cantidad de unidades compradas';
                 const labelCantidad = document.getElementById('label-cantidad');
                 if (labelCantidad) labelCantidad.textContent = 'Unidades por bulto';
+
+                // La observación es opcional: se limpia junto con el resto del formulario.
+                const observacion = document.getElementById('observacion');
+                if (observacion) observacion.value = '';
             }
 
             $(document).on('change', '#sucursal', function() {
@@ -537,9 +546,14 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
 
                 const form = e.target;
                 const formData = new FormData(form);
+                // Campos opcionales: pueden viajar vacíos sin bloquear el envío.
+                const camposOpcionales = ['observacion'];
 
                 console.log("Enviando datos del formulario:");
                 for (let [key, value] of formData.entries()) {
+                    if (camposOpcionales.includes(key)) {
+                        continue;
+                    }
                     if (value == '') {
                         console.log('Campo vacío: ' + key)
                         Alerta.toast('error', 'Error: Campo (a) vacío (s)')
