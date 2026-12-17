@@ -252,16 +252,26 @@ function agregarAlCarrito($cart, $producto)
 }
 
 
-function es_venta_mayor($cart)
+function es_venta_mayor($cart, $conexion = null, $bssId = 0)
 {
-    $result = false;
-
+    $ids = [];
     foreach ($cart->contents() as $item) {
-        if ($item['mayor'] == '1') {
-            $result = true;
+        $id = (int) ($item['id'] ?? 0);
+        if ($id > 0) {
+            $ids[$id] = $id;
         }
     }
-    return $result;
+    if ($ids && $conexion && $bssId > 0) {
+        $in = implode(',', array_values($ids));
+        $res = $conexion->query(
+            "SELECT 1 FROM productos WHERE bss_id = " . (int) $bssId . " AND mayor = '1' AND id IN ($in) LIMIT 1"
+        );
+        if ($res) {
+            return $res->num_rows > 0;
+        }
+    }
+    // Sin datos de BD para verificar, no se asume venta al mayor.
+    return false;
 }
 
 /* * Procesa la orden de compra, ya sea al contado o a crédito.
@@ -324,7 +334,7 @@ function procesarOrden($conexion, $cart, $tipo = 'contado', $tipoVenta = 1, $pag
         }
 
         // verifica el $cart, si hay algun producto al mayor, el statuV pasa a ser 4
-        if (es_venta_mayor($cart)) {
+        if (es_venta_mayor($cart, $conexion, (int) $bss_id)) {
             $compraTipo = 4; // Venta al mayor
             if ($tipo == 'credito') {
                 $pagoTipo = 4;
@@ -472,12 +482,23 @@ function procesarOrden($conexion, $cart, $tipo = 'contado', $tipoVenta = 1, $pag
         );
 
         // Preparar consultas para stock
-        $stmtStock = $conexion->prepare("SELECT stock, id_stock FROM stock WHERE id_producto = ? AND id_sucursal = ? AND bss_id = ? LIMIT 1");
+        // FOR UPDATE: bloquea la fila durante la transacción para que dos cajas
+        // simultáneas no se pisen el descuento (antes leían y escribían valores absolutos).
+        $stmtStock = $conexion->prepare(
+            "SELECT s.stock, s.id_stock, p.mayor, p.cantidad_unidades
+               FROM stock s
+         INNER JOIN productos p ON p.id = s.id_producto AND p.bss_id = s.bss_id
+              WHERE s.id_producto = ? AND s.id_sucursal = ? AND s.bss_id = ?
+              LIMIT 1 FOR UPDATE"
+        );
+        if (!$stmtStock) {
+            throw new Exception("No se pudo preparar la consulta de stock: " . $conexion->error);
+        }
         // para obtener la cantidad actual
         $updateStmt = $conexion->prepare("UPDATE stock SET stock = ? WHERE id_producto = ? AND id_sucursal = ? AND bss_id = ?");
         $updateStmtMayor = $conexion->prepare("UPDATE stock SET stock = ? WHERE id = ? AND id_sucursal = ? AND bss_id = ?");
         // para actualizar la cantidad actual
-        $stmtStockParaMayor = $conexion->prepare("SELECT stock FROM stock WHERE id = ? AND id_sucursal = ? AND bss_id = ? LIMIT 1");
+        $stmtStockParaMayor = $conexion->prepare("SELECT stock FROM stock WHERE id = ? AND id_sucursal = ? AND bss_id = ? LIMIT 1 FOR UPDATE");
         // Consulta para productos que pertenecen a un combo
         $stmtComboItems = $conexion->prepare("SELECT producto_id, cantidad FROM combo_items WHERE combo_producto_id = ? AND bss_id = ?");
 
@@ -561,7 +582,8 @@ function procesarOrden($conexion, $cart, $tipo = 'contado', $tipoVenta = 1, $pag
                                 throw new Exception('No hay stock suficiente de «' . ($item['name'] ?? 'producto') . '» para completar la venta.');
                             }
                             if ($faltanteHijo > 0) {
-                                sp_registrar($conexion, (int) $bss_id, $idHijo, (int) $id_sucursal, (float) $faltanteHijo);
+                                $pendienteHijo = canal_producto_pendiente($conexion, (int) $idHijo, (int) $bss_id);
+                                sp_registrar($conexion, (int) $bss_id, $pendienteHijo, (int) $id_sucursal, (float) $faltanteHijo);
                             }
                             continue;
                         }
@@ -593,16 +615,21 @@ function procesarOrden($conexion, $cart, $tipo = 'contado', $tipoVenta = 1, $pag
                 continue;
             }
 
-            if ($item['mayor'] == '1') {
+            // Datos reales del producto (mayor / cantidad por empaque) desde la BD,
+            // no del carrito que envía el cliente. La fila queda bloqueada para la venta.
+            $stmtStock->bind_param("iii", $item['id'], $id_sucursal, $bss_id);
+            if (!$stmtStock->execute()) {
+                throw new Exception("Error al consultar stock del producto: " . $stmtStock->error);
+            }
+            $filaStockItem = $stmtStock->get_result()->fetch_assoc();
+            $esMayorItem = $filaStockItem && (string) ($filaStockItem['mayor'] ?? '0') === '1';
 
-                $stmtStock->bind_param("iii", $item['id'], $id_sucursal, $bss_id);
-                if (!$stmtStock->execute()) {
-                    throw new Exception("Error al consultar stock mayor: " . $stmtStock->error);
+            if ($esMayorItem) {
+                $id_stock = (int) ($filaStockItem['id_stock'] ?? 0);
+                $unidadesMayor = (float) ($filaStockItem['cantidad_unidades'] ?? 0);
+                if ($id_stock <= 0 || $unidadesMayor <= 0) {
+                    throw new Exception('El producto al mayor «' . ($item['name'] ?? ('#' . $item['id'])) . '» no tiene cantidad por empaque o producto base asignado en esta sucursal.');
                 }
-                $result = $stmtStock->get_result()->fetch_assoc();
-                $id_stock = $result['id_stock'];
-
-
 
                 $stmtStockParaMayor->bind_param("iii", $id_stock, $id_sucursal, $bss_id);
                 if (!$stmtStockParaMayor->execute()) {
@@ -610,16 +637,14 @@ function procesarOrden($conexion, $cart, $tipo = 'contado', $tipoVenta = 1, $pag
                 }
                 $result = $stmtStockParaMayor->get_result()->fetch_assoc();
                 $stockActualMayor = (float) ($result['stock'] ?? 0);
-                $descontarMayor = (float) $item['qty'] * (float) $item['cantidadPaca'];
+                $descontarMayor = (float) $item['qty'] * $unidadesMayor;
                 $faltanteMayor = max(0, $descontarMayor - $stockActualMayor);
                 if ($limitarVentaSinStock && $faltanteMayor > 0) {
                     throw new Exception('No hay stock suficiente de «' . ($item['name'] ?? 'producto') . '» para completar la venta.');
                 }
                 $stock = max(0, $stockActualMayor - $descontarMayor);
-                // se debe multiplicar por la cantidad
 
-
-                $updateStmtMayor->bind_param("siii", $stock, $id_stock, $id_sucursal, $bss_id);
+                $updateStmtMayor->bind_param("diii", $stock, $id_stock, $id_sucursal, $bss_id);
                 if (!$updateStmtMayor->execute()) {
                     throw new Exception("Error al actualizar stock de mayor: " . $updateStmtMayor->error);
                 }
@@ -638,13 +663,8 @@ function procesarOrden($conexion, $cart, $tipo = 'contado', $tipoVenta = 1, $pag
                 );
 
                 if ($faltanteVariacion === null) {
-                    // Actualizar stock
-                    $stmtStock->bind_param("iii", $item['id'], $id_sucursal, $bss_id);
-                    if (!$stmtStock->execute()) {
-                        throw new Exception("Error al consultar stock detal: " . $stmtStock->error);
-                    }
-                    $result = $stmtStock->get_result()->fetch_assoc();
-                    $stockActualDetal = (float) ($result['stock'] ?? 0);
+                    // Actualizar stock (la fila ya se consultó y bloqueó arriba)
+                    $stockActualDetal = (float) ($filaStockItem['stock'] ?? 0);
                     $faltanteDetal = max(0, (float) $item['qty'] - $stockActualDetal);
                     if ($limitarVentaSinStock && $faltanteDetal > 0) {
                         throw new Exception('No hay stock suficiente de «' . ($item['name'] ?? 'producto') . '» para completar la venta.');
@@ -652,7 +672,7 @@ function procesarOrden($conexion, $cart, $tipo = 'contado', $tipoVenta = 1, $pag
                     $stock = max(0, $stockActualDetal - (float) $item['qty']);
 
 
-                    $updateStmt->bind_param("siii", $stock, $item['id'], $id_sucursal, $bss_id);
+                    $updateStmt->bind_param("diii", $stock, $item['id'], $id_sucursal, $bss_id);
                     if (!$updateStmt->execute()) {
                         throw new Exception("Error al actualizar stock detal: " . $updateStmt->error);
                     }
@@ -663,9 +683,10 @@ function procesarOrden($conexion, $cart, $tipo = 'contado', $tipoVenta = 1, $pag
                     if ($limitarVentaSinStock) {
                         throw new Exception('No hay stock suficiente de «' . ($item['name'] ?? 'producto') . '» para completar la venta.');
                     }
-                    // Variaciones: lo que no se cubrió con propia/respaldo/padre
-                    // queda como pendiente del producto vendido.
-                    sp_registrar($conexion, (int) $bss_id, (int) $item['id'], (int) $id_sucursal, (float) $faltanteVariacion);
+                    // Lo que no se cubrió con propia/respaldo/padre queda pendiente
+                    // del padre, que es la bolsa de stock que se repone.
+                    $pendienteVar = canal_producto_pendiente($conexion, (int) $item['id'], (int) $bss_id);
+                    sp_registrar($conexion, (int) $bss_id, $pendienteVar, (int) $id_sucursal, (float) $faltanteVariacion);
                 }
             }
         }
@@ -709,7 +730,7 @@ function procesarOrden($conexion, $cart, $tipo = 'contado', $tipoVenta = 1, $pag
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ");
             $stmtC->bind_param(
-                "idssssiiiis",
+                "idsssiiisis",
                 $orderID,
                 $valorFinalVenta,
                 $precioBs,

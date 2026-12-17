@@ -177,8 +177,14 @@ function sp_asegurar_triggers($conexion): bool
 
 function sp_asegurar_todo($conexion): bool
 {
-    return sp_asegurar_columna_negocio($conexion)
+    $ok = sp_asegurar_columna_negocio($conexion)
         && sp_asegurar_tabla($conexion);
+    if ($ok) {
+        // Los triggers son opcionales (algunos hostings no permiten crearlos);
+        // si se pueden crear, aplican el pendiente en cualquier cambio de stock.
+        sp_asegurar_triggers($conexion);
+    }
+    return $ok;
 }
 
 /**

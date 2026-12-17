@@ -119,15 +119,25 @@ function procesarVenta($conexion, $venta, int $bssId, int $sucursalId, int $usua
     $created = date('Y-m-d H:i:s', $timestamp);
 
     $pagoTipo = (int)str_replace('option', '', $metodoPago);
-    $tipoVenta = ($despacho === 2) ? 2 : 1;
+    $tipoVenta = ($despacho === 2) ? 2 : (($despacho === 3) ? 3 : 1);
     $compraTipo = 1;
 
+    // El carácter de venta al mayor se decide por la BD, no por el flag que
+    // envía la app (un catálogo viejo o manipulado no debe saltarse el stock).
     $esMayor = false;
+    $idsVentaMayor = [];
     foreach ($productos as $p) {
-        if ((string)($p['mayor'] ?? '0') === '1') {
-            $esMayor = true;
-            break;
+        $pidVenta = (int)($p['id'] ?? 0);
+        if ($pidVenta > 0) {
+            $idsVentaMayor[$pidVenta] = $pidVenta;
         }
+    }
+    if ($idsVentaMayor) {
+        $inMayor = implode(',', array_values($idsVentaMayor));
+        $resMayor = $conexion->query(
+            "SELECT 1 FROM productos WHERE bss_id = " . (int)$bssId . " AND mayor = '1' AND id IN ($inMayor) LIMIT 1"
+        );
+        $esMayor = ($resMayor && $resMayor->num_rows > 0);
     }
     if ($esMayor) {
         $compraTipo = 4;
@@ -229,7 +239,7 @@ function procesarVenta($conexion, $venta, int $bssId, int $sucursalId, int $usua
             );
             if ($stmtC) {
                 $stmtC->bind_param(
-                    'idssssiiiis',
+                    'idsssiiisis',
                     $ordenId,
                     $totalUsd,
                     $totalBs,
@@ -275,7 +285,9 @@ function validarVenta($venta, string $idPedido): ?string
     if ($idPedido === '') {
         return 'Falta id_pedido.';
     }
-    if (empty($venta['metodo_pago']) || !is_string($venta['metodo_pago'])) {
+    // El crédito y los descuentos del POS web viajan con metodo_pago "0"
+    // (empty("0") es true en PHP; solo se rechaza vacío o ausente).
+    if (!isset($venta['metodo_pago']) || !is_string($venta['metodo_pago']) || trim($venta['metodo_pago']) === '') {
         return 'Falta metodo_pago.';
     }
     if (empty($venta['despacho'])) {
@@ -381,8 +393,11 @@ function guardarArticulosYStock($conexion, int $ordenId, array $productos, int $
         }
 
     $stmtStock = $conexion->prepare(
-        "SELECT stock FROM stock WHERE id_producto = ? AND id_sucursal = ? AND bss_id = ? LIMIT 1"
+        "SELECT stock FROM stock WHERE id_producto = ? AND id_sucursal = ? AND bss_id = ? LIMIT 1 FOR UPDATE"
     );
+    if (!$stmtStock) {
+        throw new Exception('No se pudo preparar la consulta de stock: ' . $conexion->error);
+    }
     $updateStmt = $conexion->prepare(
         "UPDATE stock SET stock = ? WHERE id_producto = ? AND id_sucursal = ? AND bss_id = ?"
     );
@@ -390,17 +405,23 @@ function guardarArticulosYStock($conexion, int $ordenId, array $productos, int $
         "SELECT producto_id, cantidad FROM combo_items WHERE combo_producto_id = ? AND bss_id = ?"
     );
     // Venta al mayor: la paca descuenta del producto base enlazado por stock.id_stock.
+    // Se consulta por id de producto e importa el flag real de la BD (mayor = '1'),
+    // con FOR UPDATE para bloquear la fila base durante la transacción.
     $stmtMayorStock = $conexion->prepare(
-        "SELECT p.cantidad_unidades, sp.id AS base_id, sp.stock AS stock_base
-           FROM stock s
-     INNER JOIN productos p ON p.id = s.id_producto
+        "SELECT p.mayor, p.cantidad_unidades, s.id_stock,
+                sp.id AS base_id, sp.stock AS stock_base
+           FROM productos p
+      LEFT JOIN stock s ON s.id_producto = p.id AND s.id_sucursal = ? AND s.bss_id = ?
       LEFT JOIN stock sp ON sp.id = s.id_stock AND sp.id_sucursal = s.id_sucursal AND sp.bss_id = s.bss_id
-          WHERE s.id_producto = ? AND s.id_sucursal = ? AND s.bss_id = ? AND p.mayor = '1'
-          LIMIT 1"
+          WHERE p.id = ? AND p.bss_id = ? AND p.mayor = '1'
+          LIMIT 1 FOR UPDATE"
     );
     $updateStmtMayor = $conexion->prepare(
         "UPDATE stock SET stock = ? WHERE id = ? AND id_sucursal = ? AND bss_id = ?"
     );
+    if (!$updateStmtMayor) {
+        throw new Exception('No se pudo preparar la actualización de stock al mayor: ' . $conexion->error);
+    }
 
     $faltantes = [];
 
@@ -473,7 +494,8 @@ function guardarArticulosYStock($conexion, int $ordenId, array $productos, int $
                         }
                         if ($faltanteHijo > 0) {
                             $faltantes[] = ['id' => $idHijo, 'faltante' => $faltanteHijo];
-                            sp_registrar($conexion, (int) $bssId, $idHijo, (int) $sucursalId, (float) $faltanteHijo);
+                            $pendienteHijo = canal_producto_pendiente($conexion, $idHijo, $bssId);
+                            sp_registrar($conexion, (int) $bssId, $pendienteHijo, (int) $sucursalId, (float) $faltanteHijo);
                         }
                         continue;
                     }
@@ -499,32 +521,37 @@ function guardarArticulosYStock($conexion, int $ordenId, array $productos, int $
 
         // Venta al mayor: se descuenta la cantidad de paquetes por las unidades que
         // trae la paca/caja/saco, y del producto base (id_stock), no de la fila de la paca.
-        if ((string)($item['mayor'] ?? '0') === '1') {
-            $mayor = null;
-            if ($stmtMayorStock) {
-                $stmtMayorStock->bind_param('iii', $productoId, $sucursalId, $bssId);
-                $stmtMayorStock->execute();
-                $mayor = $stmtMayorStock->get_result()->fetch_assoc();
+        // Se decide con el producto de la BD, no con el flag enviado por la app.
+        $mayor = null;
+        if ($stmtMayorStock) {
+            $stmtMayorStock->bind_param('iiii', $sucursalId, $bssId, $productoId, $bssId);
+            $stmtMayorStock->execute();
+            $mayor = $stmtMayorStock->get_result()->fetch_assoc();
+        }
+        if ($mayor) {
+            $idStock = (int)($mayor['base_id'] ?? 0);
+            $unidades = (float)($mayor['cantidad_unidades'] ?? 0);
+            if ($idStock <= 0 || $unidades <= 0) {
+                throw new Exception(
+                    'El producto al mayor «' . ($item['name'] ?? ('#' . $productoId))
+                    . '» no tiene cantidad por empaque o producto base asignado en esta sucursal.'
+                );
             }
-            $idStock = $mayor ? (int)($mayor['base_id'] ?? 0) : 0;
-            $unidades = $mayor ? (float)$mayor['cantidad_unidades'] : 0.0;
-            if ($idStock > 0 && $unidades > 0) {
-                $descontar = $qty * $unidades;
-                $disponible = (float)$mayor['stock_base'];
-                $faltanteMayor = max(0, $descontar - $disponible);
-                if ($limitarVentaSinStock && $faltanteMayor > 0) {
-                    throw new Exception('No hay stock suficiente de «' . ($item['name'] ?? 'producto') . '» para completar la venta.');
-                }
-                if ($faltanteMayor > 0) {
-                    $faltantes[] = ['id' => $productoId, 'faltante' => $faltanteMayor];
-                }
-                $updateStmtMayor->bind_param('diii', max(0, $disponible - $descontar), $idStock, $sucursalId, $bssId);
-                if (!$updateStmtMayor->execute()) {
-                    throw new Exception('Error al actualizar el stock al mayor: ' . $updateStmtMayor->error);
-                }
-                if ($faltanteMayor > 0) {
-                    sp_registrar($conexion, (int) $bssId, (int) $idStock, (int) $sucursalId, $faltanteMayor);
-                }
+            $descontar = $qty * $unidades;
+            $disponible = (float)$mayor['stock_base'];
+            $faltanteMayor = max(0, $descontar - $disponible);
+            if ($limitarVentaSinStock && $faltanteMayor > 0) {
+                throw new Exception('No hay stock suficiente de «' . ($item['name'] ?? 'producto') . '» para completar la venta.');
+            }
+            if ($faltanteMayor > 0) {
+                $faltantes[] = ['id' => $productoId, 'faltante' => $faltanteMayor];
+            }
+            $updateStmtMayor->bind_param('diii', max(0, $disponible - $descontar), $idStock, $sucursalId, $bssId);
+            if (!$updateStmtMayor->execute()) {
+                throw new Exception('Error al actualizar el stock al mayor: ' . $updateStmtMayor->error);
+            }
+            if ($faltanteMayor > 0) {
+                sp_registrar($conexion, (int) $bssId, (int) $idStock, (int) $sucursalId, $faltanteMayor);
             }
             continue;
         }
@@ -536,7 +563,8 @@ function guardarArticulosYStock($conexion, int $ordenId, array $productos, int $
             }
             if ($faltanteVariacion > 0) {
                 $faltantes[] = ['id' => $productoId, 'faltante' => $faltanteVariacion];
-                sp_registrar($conexion, (int) $bssId, $productoId, (int) $sucursalId, (float) $faltanteVariacion);
+                $pendienteVar = canal_producto_pendiente($conexion, $productoId, $bssId);
+                sp_registrar($conexion, (int) $bssId, $pendienteVar, (int) $sucursalId, (float) $faltanteVariacion);
             }
             continue;
         }
