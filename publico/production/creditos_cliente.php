@@ -267,6 +267,112 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
     .dash-table .text-center { text-align: center; }
     .dash-table .text-end { text-align: right; }
 
+    /* Detalle de producto y vista móvil de Créditos otorgados */
+    .solo-movil { display: none; }
+    .fila-producto-movil { display: none; }
+    .fila-compra { background: rgba(255,255,255,.03); }
+    .fila-total-global { background: rgba(255,255,255,.06); }
+    .btn-detalles-producto {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(45,212,160,.12);
+      border: 1px solid rgba(45,212,160,.35);
+      color: var(--dash-mint);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background .2s ease;
+    }
+    .btn-detalles-producto:hover { background: rgba(45,212,160,.22); }
+    .detalle-credito {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      text-align: left;
+      font-size: 13px;
+    }
+    .detalle-credito-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 12px;
+      background: rgba(255,255,255,.03);
+      border: 1px solid var(--dash-border);
+      border-radius: 8px;
+    }
+    .detalle-credito-item span { color: var(--dash-text-muted); }
+    .detalle-credito-item b { color: var(--dash-text); text-align: right; }
+
+    @media (max-width: 767px) {
+      #tabla-creditos { display: block; width: 100%; }
+      #tabla-creditos thead { display: none; }
+      #tabla-creditos tbody { display: block; width: 100%; }
+      #tabla-creditos tbody tr { display: block; border-bottom: none; }
+      #tabla-creditos tbody td { display: block; padding: 0; border: none; }
+
+      .fila-producto-escritorio { display: none !important; }
+      .fila-producto-movil { display: block !important; }
+      .fila-producto-movil td { padding: 6px 0 0 !important; }
+      .producto-movil {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 12px;
+        background: rgba(255,255,255,.02);
+        border: 1px solid var(--dash-border);
+        border-radius: 10px;
+      }
+      .producto-movil-cant {
+        min-width: 22px;
+        font-weight: 700;
+        color: var(--dash-mint);
+      }
+      .producto-movil-nombre {
+        flex: 1 1 80px;
+        min-width: 0;
+        font-weight: 600;
+        color: var(--dash-text);
+        overflow-wrap: anywhere;
+      }
+      .producto-movil-usd {
+        font-weight: 700;
+        color: var(--dash-text);
+        white-space: nowrap;
+      }
+      .producto-movil-usd small { color: var(--dash-text-muted); }
+
+      .fila-compra,
+      .fila-total-global {
+        display: grid !important;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 6px 12px;
+        margin-top: 6px;
+        padding: 10px 12px;
+        border-bottom: none !important;
+        border-radius: 10px;
+      }
+      .fila-compra { background: rgba(255,255,255,.04); }
+      .fila-total-global { background: rgba(255,255,255,.06); }
+      .fila-compra td,
+      .fila-total-global td {
+        padding: 0 !important;
+        text-align: left !important;
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      .fila-compra td:first-child,
+      .fila-total-global td:first-child { grid-column: 1 / -1; font-weight: 600; }
+      .fila-compra td:nth-child(2) { grid-column: 1 / -1; }
+      .fila-compra td:nth-child(7) { grid-column: 1 / -1; }
+      .fila-total-global td:last-child { grid-column: 1 / -1; }
+      .solo-movil { display: inline; }
+    }
+
     .dash-toggle {
       position: relative;
       display: inline-flex;
@@ -694,6 +800,48 @@ function escapeHtml(valor) {
   });
 }
 
+// Convierte la fecha de otorgamiento en milisegundos para ordenar los créditos.
+function tiempoCredito(ord) {
+  const fecha = String((ord && ord.fecha) || '').trim();
+  if (!fecha) return Infinity;
+  let t = Date.parse(fecha.replace(' ', 'T'));
+  if (!isNaN(t)) return t;
+  t = Date.parse(fecha);
+  if (!isNaN(t)) return t;
+  const m = fecha.match(/^(\d{2})-(\d{2})-(\d{4})\s+(\d{2}):(\d{2})(?::(\d{2}))?\s*(am|pm)?$/i);
+  if (m) {
+    let h = Number(m[4]);
+    const ampm = (m[7] || '').toLowerCase();
+    if (ampm === 'pm' && h < 12) h += 12;
+    if (ampm === 'am' && h === 12) h = 0;
+    return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]), h, Number(m[5]), Number(m[6] || 0)).getTime();
+  }
+  return Infinity;
+}
+
+function verDetallesProducto(btn) {
+  const d = btn.dataset;
+  const filas = [
+    ['Compra', '#' + d.compra],
+    ['Fecha', d.fecha],
+    ['Producto', d.producto],
+    ['Cantidad', d.cantidad],
+    ['Sucursal', d.sucursal],
+    ['Otorgado por', d.usuario],
+    ['Total USD', '$' + d.usd],
+    ['Total COP', d.cop + ' Cop'],
+    ['Total BS', d.bs + ' Bs']
+  ];
+  const html = '<div class="detalle-credito">' + filas.map(([etiqueta, valor]) =>
+    `<div class="detalle-credito-item"><span>${escapeHtml(etiqueta)}</span><b>${escapeHtml(valor)}</b></div>`
+  ).join('') + '</div>';
+  Swal.fire({
+    title: 'Detalles del producto',
+    html,
+    confirmButtonText: 'Cerrar'
+  });
+}
+
 async function cargarCreditos() {
   const tbody = document.querySelector('#tabla-creditos tbody');
   if (!tbody) return;
@@ -705,6 +853,15 @@ async function cargarCreditos() {
     });
     if (!res.ok) throw new Error('Error al obtener datos');
     const data = await res.json();
+    // Ordenar por fecha de otorgamiento: más antiguo primero, más nuevo al final.
+    if (Array.isArray(data.ordenes)) {
+      data.ordenes.sort((a, b) => {
+        const ta = tiempoCredito(a);
+        const tb = tiempoCredito(b);
+        if (ta !== tb) return ta - tb;
+        return Number(a.id || 0) - Number(b.id || 0);
+      });
+    }
     const sucursalesCliente = (data.totales_global && data.totales_global.sucursales) ? data.totales_global.sucursales : [];
     const elSucursales = document.getElementById('sucursales-cliente');
     if (elSucursales) {
@@ -732,7 +889,7 @@ async function cargarCreditos() {
         const cop = (precio_peso_visible * cantidad).toLocaleString('es-CO');
         const bs = (precio_bs_visible * cantidad).toLocaleString('es-VE', { minimumFractionDigits: 2 });
         tbody.insertAdjacentHTML('beforeend', `
-          <tr>
+          <tr class="fila-producto-escritorio">
             <td>${sub.cantidad}</td>
             <td>${escapeHtml(nombre)}</td>
             <td>${escapeHtml(sucursal)}</td>
@@ -740,6 +897,26 @@ async function cargarCreditos() {
             <td class="text-center">${usd} <small>$</small></td>
             <td class="text-center">${cop} <small>Cop</small></td>
             <td class="text-center">${bs} <small>Bs</small></td>
+          </tr>`);
+        tbody.insertAdjacentHTML('beforeend', `
+          <tr class="fila-producto-movil">
+            <td colspan="7">
+              <div class="producto-movil">
+                <span class="producto-movil-cant">${escapeHtml(sub.cantidad)}</span>
+                <span class="producto-movil-nombre">${escapeHtml(nombre)}</span>
+                <span class="producto-movil-usd">${usd} <small>$</small></span>
+                <button type="button" class="btn-detalles-producto" onclick="verDetallesProducto(this)"
+                  data-compra="${escapeHtml(ord.id)}"
+                  data-fecha="${escapeHtml(ord.fecha)}"
+                  data-cantidad="${escapeHtml(sub.cantidad)}"
+                  data-producto="${escapeHtml(nombre)}"
+                  data-sucursal="${escapeHtml(sucursal)}"
+                  data-usuario="${escapeHtml(usuario)}"
+                  data-usd="${escapeHtml(usd)}"
+                  data-cop="${escapeHtml(cop)}"
+                  data-bs="${escapeHtml(bs)}">Ver detalles</button>
+              </div>
+            </td>
           </tr>`);
       });
       const ts = ord.totales;
@@ -759,11 +936,11 @@ async function cargarCreditos() {
         : '';
 
       tbody.insertAdjacentHTML('beforeend', `
-        <tr style="background:rgba(255,255,255,.03);">
+        <tr class="fila-compra">
           <td>COMPRA: <b>${ord.id}</b></td>
           <td>Fecha: ${ord.fecha}${etiquetaEstricto}</td>
-          <td>${escapeHtml(sucursal)}</td>
-          <td>${escapeHtml(usuario)}</td>
+          <td><span class="solo-movil text-muted">Sucursal: </span>${escapeHtml(sucursal)}</td>
+          <td><span class="solo-movil text-muted">Otorgado por: </span>${escapeHtml(usuario)}</td>
           <td class="text-center"><b>TOTAL:
             <span class="total_final">${ts.usd.toFixed(2)}</span>
             <span class="total_inicial hide">${ts_inicial_u}</span>
@@ -791,10 +968,10 @@ async function cargarCreditos() {
     const tg_inicial_c = tg.total_inicial_cop > 0 ? tg.total_inicial_cop.toLocaleString('es-CO') : '0,00';
     const tg_inicial_b = tg.total_inicial_bs > 0 ? tg.total_inicial_bs.toLocaleString('es-VE', { minimumFractionDigits: 2 }) : '0,00';
     tbody.insertAdjacentHTML('beforeend', `
-      <tr style="background:rgba(255,255,255,.06);">
+      <tr class="fila-total-global">
         <td colspan="2">DEUDA TOTAL:</td>
-        <td>${escapeHtml(sucursalesGlobales)}</td>
-        <td>${escapeHtml(usuariosGlobales)}</td>
+        <td><span class="solo-movil text-muted">Sucursal: </span>${escapeHtml(sucursalesGlobales)}</td>
+        <td><span class="solo-movil text-muted">Otorgado por: </span>${escapeHtml(usuariosGlobales)}</td>
         <td class="text-center"><b>
           <span class="total_final">${tg.usd.toFixed(2)}</span>
           <span class="total_inicial hide">${tg_inicial_u}</span>
