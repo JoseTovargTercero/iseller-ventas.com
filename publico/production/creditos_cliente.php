@@ -272,13 +272,16 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
     .fila-producto-movil { display: none; }
     .fila-compra { background: rgba(255,255,255,.03); }
     .fila-total-global { background: rgba(255,255,255,.06); }
-    .btn-detalles-producto {
+    /* Ojo para ver el detalle del crédito (fila de resumen) */
+    .btn-detalles-credito {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      width: 30px;
-      height: 30px;
+      width: 28px;
+      height: 28px;
       flex: 0 0 auto;
+      margin-left: 6px;
+      vertical-align: middle;
       background: rgba(45,212,160,.12);
       border: 1px solid rgba(45,212,160,.35);
       color: var(--dash-mint);
@@ -288,7 +291,7 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
       cursor: pointer;
       transition: background .2s ease;
     }
-    .btn-detalles-producto:hover { background: rgba(45,212,160,.22); }
+    .btn-detalles-credito:hover { background: rgba(45,212,160,.22); }
     .detalle-credito {
       display: flex;
       flex-direction: column;
@@ -356,15 +359,14 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
       .fila-compra,
       .fila-total-global {
         display: grid !important;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 6px 12px;
         margin-top: 6px;
         padding: 10px 12px;
         border-bottom: none !important;
         border-radius: 10px;
       }
-      .fila-compra { background: rgba(255,255,255,.04); }
-      .fila-total-global { background: rgba(255,255,255,.06); }
+      .fila-compra { grid-template-columns: minmax(0, 1fr) auto; background: rgba(255,255,255,.04); }
+      .fila-total-global { grid-template-columns: repeat(2, minmax(0, 1fr)); background: rgba(255,255,255,.06); }
       .fila-compra td,
       .fila-total-global td {
         padding: 0 !important;
@@ -372,10 +374,24 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
         min-width: 0;
         overflow-wrap: anywhere;
       }
-      .fila-compra td:first-child,
+      /* En móvil la fila del crédito solo muestra fecha, total USD y el ojo */
+      .fila-compra td:nth-child(1),
+      .fila-compra td:nth-child(3),
+      .fila-compra td:nth-child(4),
+      .fila-compra td:nth-child(6),
+      .fila-compra .total-bs-celda { display: none !important; }
+      .fila-compra td:nth-child(2) { grid-column: 1 / 2; align-self: center; }
+      .fila-compra td:nth-child(5) {
+        grid-column: 2 / 3;
+        display: flex !important;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 8px;
+        text-align: right !important;
+      }
+      .fila-compra .btn-detalles-credito { margin-left: 0; }
+      .fila-compra td:nth-child(7) { grid-column: 1 / -1; text-align: right !important; }
       .fila-total-global td:first-child { grid-column: 1 / -1; font-weight: 600; }
-      .fila-compra td:nth-child(2) { grid-column: 1 / -1; }
-      .fila-compra td:nth-child(7) { grid-column: 1 / -1; }
       .fila-total-global td:last-child { grid-column: 1 / -1; }
       .solo-movil { display: inline; }
     }
@@ -826,13 +842,11 @@ function tiempoCredito(ord) {
   return Infinity;
 }
 
-function verDetallesProducto(btn) {
+function verDetallesCredito(btn) {
   const d = btn.dataset;
   const filas = [
     ['Compra', '#' + d.compra],
     ['Fecha', d.fecha],
-    ['Producto', d.producto],
-    ['Cantidad', d.cantidad],
     ['Sucursal', d.sucursal],
     ['Otorgado por', d.usuario],
     ['Total USD', '$' + d.usd],
@@ -843,7 +857,7 @@ function verDetallesProducto(btn) {
     `<div class="detalle-credito-item"><span>${escapeHtml(etiqueta)}</span><b>${escapeHtml(valor)}</b></div>`
   ).join('') + '</div>';
   Swal.fire({
-    title: 'Detalles del producto',
+    title: 'Detalles del crédito',
     html,
     confirmButtonText: 'Cerrar'
   });
@@ -912,16 +926,6 @@ async function cargarCreditos() {
                 <span class="producto-movil-cant">${escapeHtml(sub.cantidad)}</span>
                 <span class="producto-movil-nombre">${escapeHtml(nombre)}</span>
                 <span class="producto-movil-usd">${usd} <small>$</small></span>
-                <button type="button" class="btn-detalles-producto" onclick="verDetallesProducto(this)" title="Ver detalles" aria-label="Ver detalles"
-                  data-compra="${escapeHtml(ord.id)}"
-                  data-fecha="${escapeHtml(ord.fecha)}"
-                  data-cantidad="${escapeHtml(sub.cantidad)}"
-                  data-producto="${escapeHtml(nombre)}"
-                  data-sucursal="${escapeHtml(sucursal)}"
-                  data-usuario="${escapeHtml(usuario)}"
-                  data-usd="${escapeHtml(usd)}"
-                  data-cop="${escapeHtml(cop)}"
-                  data-bs="${escapeHtml(bs)}"><ion-icon name="eye-outline"></ion-icon></button>
               </div>
             </td>
           </tr>`);
@@ -952,13 +956,21 @@ async function cargarCreditos() {
             <span class="total_final">${ts.usd.toFixed(2)}</span>
             <span class="total_inicial hide">${ts_inicial_u}</span>
             <small>$</small></b>
+            <button type="button" class="btn-detalles-credito" onclick="verDetallesCredito(this)" title="Ver detalles del crédito" aria-label="Ver detalles del crédito"
+              data-compra="${escapeHtml(ord.id)}"
+              data-fecha="${escapeHtml(ord.fecha)}"
+              data-sucursal="${escapeHtml(sucursal)}"
+              data-usuario="${escapeHtml(usuario)}"
+              data-usd="${escapeHtml(ts.usd.toFixed(2))}"
+              data-cop="${escapeHtml(ts.cop.toLocaleString('es-CO'))}"
+              data-bs="${escapeHtml(ts.bs.toLocaleString('es-VE', { minimumFractionDigits: 2 }))}"><ion-icon name="eye-outline"></ion-icon></button>
           </td>
           <td class="text-center"><b>TOTAL:
             <span class="total_final">${ts.cop.toLocaleString('es-CO')}</span>
             <span class="total_inicial hide">${ts_inicial_c}</span>
             <small>Cop</small></b>
           </td>
-          <td class="text-center"><b>TOTAL:
+          <td class="text-center"><b class="total-bs-celda">TOTAL:
             <span class="total_final">${ts.bs.toLocaleString('es-VE', { minimumFractionDigits: 2 })}</span>
             <span class="total_inicial hide">${ts_inicial_b}</span>
             <small>Bs</small></b>
