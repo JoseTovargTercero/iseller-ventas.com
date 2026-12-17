@@ -27,6 +27,19 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
         }
     }
     $stmt->close();
+
+    // Usuarios que han registrado compras (para el filtro por usuario).
+    $usuariosFiltro = [];
+    $stmtUsuarios = mysqli_prepare($conexion, "SELECT DISTINCT user FROM compras WHERE bss_id = ? AND factura_id IS NULL AND user IS NOT NULL AND user <> '' ORDER BY user");
+    if ($stmtUsuarios) {
+        $stmtUsuarios->bind_param('i', $bss_id);
+        $stmtUsuarios->execute();
+        $resUsuarios = $stmtUsuarios->get_result();
+        while ($rowU = $resUsuarios->fetch_assoc()) {
+            $usuariosFiltro[] = $rowU['user'];
+        }
+        $stmtUsuarios->close();
+    }
 ?>
     <!DOCTYPE html>
     <html lang='es'>
@@ -42,6 +55,64 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
                 padding: .55rem;
 
             }
+
+            .compras-toolbar {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 12px;
+                align-items: flex-end;
+                justify-content: space-between;
+                margin-bottom: 12px;
+            }
+
+            .compras-filtros {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 10px;
+                align-items: flex-end;
+            }
+
+            .compras-filtros .filtro-item {
+                display: flex;
+                flex-direction: column;
+                min-width: 170px;
+            }
+
+            .compras-filtros .filtro-item label {
+                font-size: 12px;
+                margin-bottom: 4px;
+                color: var(--dash-text-muted, #6c757d);
+            }
+
+            .compras-filtros .filtro-item-btn {
+                min-width: auto;
+            }
+
+            .modal-compra .modal-dialog {
+                max-width: 760px;
+            }
+
+            .modal-compra .modal-body {
+                display: block;
+                overflow-y: auto;
+                max-height: calc(100vh - 210px);
+            }
+
+            @media (max-width: 767px) {
+                .compras-toolbar,
+                .compras-filtros {
+                    width: 100%;
+                }
+
+                .compras-filtros .filtro-item {
+                    flex: 1 1 100%;
+                    min-width: 100%;
+                }
+
+                .compras-filtros .filtro-item-btn {
+                    flex: 0 0 auto;
+                }
+            }
         </style>
     </head>
 
@@ -54,135 +125,162 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
                 <!-- /top navigation -->
                 <!-- page content -->
                 <div class='right_col' role='main'>
-                    <div class='row'>
-                        <div class="col-lg-6">
-                            <form id='demo-form2'>
-                                <div class="x_panel">
-                                    <div class="x_title">
-                                        <h2>Datos del Producto <small>* obligatorio</small></h2>
-                                        <ul class="nav navbar-right panel_toolbox">
-                                            <li><a class="collapse-link"><i class="fa fa-chevron-up"></i></a>
-                                            </li>
-                                        </ul>
-                                        <div class="clearfix"></div>
-                                    </div>
-                                    <div class="x_content">
-                                        <div class='x_content'>
-                                            <?php if ($tipo_u == 1): ?>
-                                                <div class='form-group mb-3'>
-                                                    <label class='form-label' for='first-name'>Sucursal </label>
-                                                    <select class="form-control" id="sucursal" name="sucursal">
-                                                        <?php if (count($sucursales) > 1): ?>
-                                                            <option value="">-- Seleccione --</option>
-                                                        <?php endif; ?>
-
-                                                        <?php foreach ($sucursales as $row): ?>
-                                                            <option value="<?= $row['id'] ?>" <?= count($sucursales) === 1 ? 'selected' : '' ?>>
-                                                                <?= htmlspecialchars($row['nombre']) ?>
-                                                            </option>
-                                                        <?php endforeach; ?>
-                                                    </select>
-                                                </div>
-                                            <?php endif; ?>
-
-
-                                            <div class='mb-3 form-group'>
-                                                <div class='row'>
-                                                    <div class="col-lg-4">
-                                                        <label for='codigo' for='codigo'>Filtro</label>
-                                                        <input type='text' required="required" class='form-control' name='codigo' placeholder="Nombre" id='codigo'>
-                                                    </div>
-                                                    <div class="col-lg-8">
-                                                        <label for='producto'>Seleccione el producto</label>
-                                                        <select id="producto" name="producto" class="form-control" required>
-                                                            <option>-- Indique un filtro --</option>
-                                                        </select>
-                                                    </div>
-                                                </div>
-                                            </div>
-
-                                            <div class="mb-3 form-group">
-                                                <label class="form-label" for="comprado" id="label-comprado">Unidades compradas</label>
-                                                <input type="text" id="comprado" name="comprado" required="required" class="form-control" placeholder="Cantidad de unidades compradas">
-                                            </div>
-
-                                            <div class="ln_solid"></div>
-
-                                            <div class="form-group">
-                                                <label for="precio">Precio de Compra</label>
-                                                <div class="row">
-
-                                                    <div class="input-con-simbolo col-md-7">
-                                                        <input type="text" class="form-control form-control-simbolo" id="precio" name="precio" required="required" placeholder="Introduzca el precio">
-                                                        <span class="simbolo-final">$</span>
-                                                    </div>
-
-                                                    <div class="col-md-5">
-                                                        <button type="button" style="text-wrap: nowrap;" class="btn w-100 btn-info" id="open-modal-button">Calcular precio</button>
-                                                    </div>
-                                                </div>
-                                            </div>
-
-                                            <div class="row mb-3">
-                                                <div class="col-lg-6">
-                                                    <label for="cantidad" id="label-cantidad">Unidades por bulto</label>
-                                                    <input type="number" id="cantidad" placeholder="Unidades por bulto/paquete/caja/etc" name="cantidad" required="required" class="form-control">
-                                                </div>
-                                                <div class="col-lg-6">
-                                                    <label for="porcentaje">Porcentaje</label>
-                                                    <input type="text" inputmode="decimal" id="porcentaje" name="porcentaje" placeholder="Porcentaje de ganancia" required="required" class="form-control">
-                                                </div>
-                                            </div>
-
-                                            <div class="form-group mb-3">
-                                                <label for="proveedor">Proveedor</label>
-                                                <input type="text" id="proveedor" name="proveedor" placeholder="Nombre del proveedor" required="required" class="form-control">
-                                            </div>
-
-                                            <div class='form-group mt-3 text-end'>
-                                                <input type='submit' style="float: right;" class="btn btn-success actualizar" value="Agregar">
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                            </form>
+                    <div class="x_panel">
+                        <div class="x_title">
+                            <h2>Compras</h2>
+                            <div class="clearfix"></div>
                         </div>
-                        <div class="col-lg-6">
-                            <div class="x_panel">
-                                <div class="x_title">
-                                    <h2>Compras</h2>
-                                    <ul class="nav navbar-right panel_toolbox">
-                                        <li><a class="collapse-link"><i class="fa fa-chevron-up"></i></a>
-                                        </li>
-                                    </ul>
-                                    <div class="clearfix"></div>
-                                </div>
-                                <div class="x_content">
-                                    <div class="row">
-                                        <div class="col-lg-12">
-                                            <p class="font-13 m-b-30">Lista general de los productos agregados al inventario.</p>
-                                            <div class="card-box table-responsive" style="max-height: 70vh;">
-                                                <table id="datatable" class="table table-striped table-bordered" style="width:100%">
-                                                    <thead>
-                                                        <tr class="headings">
-                                                            <th class="column-title">Producto</th>
-                                                            <th class="column-title">Cantidad</th>
-                                                            <th class="column-title"></th>
-                                                        </tr>
-                                                    </thead>
-                                                    <tbody>
-                                                    </tbody>
-                                                </table>
-                                            </div>
-                                        </div>
+                        <div class="x_content">
+                            <div class="compras-toolbar">
+                                <button type="button" class="btn btn-success" id="btn-nueva-compra">
+                                    <i class="fa fa-plus"></i> Nueva compra
+                                </button>
+                                <div class="compras-filtros">
+                                    <div class="filtro-item">
+                                        <label for="filtro-sucursal">Sucursal</label>
+                                        <select id="filtro-sucursal" class="form-control form-control-sm">
+                                            <option value="">Todas</option>
+                                            <?php foreach ($sucursales as $row): ?>
+                                                <option value="<?= (int) $row['id'] ?>"><?= htmlspecialchars($row['nombre']) ?></option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    </div>
+                                    <div class="filtro-item">
+                                        <label for="filtro-producto">Producto</label>
+                                        <input type="text" id="filtro-producto" class="form-control form-control-sm" placeholder="Buscar por producto">
+                                    </div>
+                                    <div class="filtro-item">
+                                        <label for="filtro-usuario">Usuario</label>
+                                        <select id="filtro-usuario" class="form-control form-control-sm">
+                                            <option value="">Todos</option>
+                                            <?php foreach ($usuariosFiltro as $nombreUsuario): ?>
+                                                <option value="<?= htmlspecialchars($nombreUsuario) ?>"><?= htmlspecialchars($nombreUsuario) ?></option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    </div>
+                                    <div class="filtro-item filtro-item-btn">
+                                        <label>&nbsp;</label>
+                                        <button type="button" class="btn btn-sm btn-default" id="btn-limpiar-filtros">Limpiar</button>
                                     </div>
                                 </div>
+                            </div>
+                            <p class="font-13 m-b-30">Lista general de los productos agregados al inventario.</p>
+                            <div class="card-box table-responsive" style="max-height: 70vh; overflow-y: auto;">
+                                <table id="datatable" class="table table-striped table-bordered" style="width:100%">
+                                    <thead>
+                                        <tr class="headings">
+                                            <th class="column-title">Producto</th>
+                                            <th class="column-title">Cantidad</th>
+                                            <th class="column-title">Usuario</th>
+                                            <th class="column-title">Sucursal</th>
+                                            <th class="column-title">Fecha</th>
+                                            <th class="column-title"></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="tbody-compras">
+                                    </tbody>
+                                </table>
                             </div>
                         </div>
                     </div>
                 </div>
             </div>
         </div>
+
+        <!-- Modal Registrar compra -->
+        <div class="modal fade modal-compra" id="modal-nueva-compra" tabindex="-1" role="dialog" aria-labelledby="modal-nueva-compra-title" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered" role="document">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title" id="modal-nueva-compra-title">Registrar compra</h5>
+                        <button type="button" class="close" data-dismiss="modal" aria-label="Cerrar">
+                            <span aria-hidden="true">&times;</span>
+                        </button>
+                    </div>
+                    <form id='demo-form2' autocomplete="off">
+                        <div class="modal-body">
+                            <?php if ($tipo_u == 1): ?>
+                                <div class='form-group mb-3'>
+                                    <label class='form-label' for='sucursal'>Sucursal </label>
+                                    <select class="form-control" id="sucursal" name="sucursal">
+                                        <?php if (count($sucursales) > 1): ?>
+                                            <option value="">-- Seleccione --</option>
+                                        <?php endif; ?>
+
+                                        <?php foreach ($sucursales as $row): ?>
+                                            <option value="<?= $row['id'] ?>" <?= count($sucursales) === 1 ? 'selected' : '' ?>>
+                                                <?= htmlspecialchars($row['nombre']) ?>
+                                            </option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </div>
+                            <?php else: ?>
+                                <input type="hidden" id="sucursal" name="sucursal" value="<?= (int) ($_SESSION['sucursal'] ?? 0) ?>">
+                            <?php endif; ?>
+
+
+                            <div class='mb-3 form-group'>
+                                <div class='row'>
+                                    <div class="col-lg-4">
+                                        <label for='codigo'>Filtro</label>
+                                        <input type='text' required="required" class='form-control' name='codigo' placeholder="Nombre" id='codigo'>
+                                    </div>
+                                    <div class="col-lg-8">
+                                        <label for='producto'>Seleccione el producto</label>
+                                        <select id="producto" name="producto" class="form-control" required>
+                                            <option>-- Indique un filtro --</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="mb-3 form-group">
+                                <label class="form-label" for="comprado" id="label-comprado">Unidades compradas</label>
+                                <input type="text" id="comprado" name="comprado" required="required" class="form-control" placeholder="Cantidad de unidades compradas">
+                            </div>
+
+                            <div class="ln_solid"></div>
+
+                            <div class="form-group">
+                                <label for="precio">Precio de Compra</label>
+                                <div class="row">
+
+                                    <div class="input-con-simbolo col-md-7">
+                                        <input type="text" class="form-control form-control-simbolo" id="precio" name="precio" required="required" placeholder="Introduzca el precio">
+                                        <span class="simbolo-final">$</span>
+                                    </div>
+
+                                    <div class="col-md-5">
+                                        <button type="button" style="text-wrap: nowrap;" class="btn w-100 btn-info" id="open-modal-button">Calcular precio</button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="row mb-3">
+                                <div class="col-lg-6">
+                                    <label for="cantidad" id="label-cantidad">Unidades por bulto</label>
+                                    <input type="number" id="cantidad" placeholder="Unidades por bulto/paquete/caja/etc" name="cantidad" required="required" class="form-control">
+                                </div>
+                                <div class="col-lg-6">
+                                    <label for="porcentaje">Porcentaje</label>
+                                    <input type="text" inputmode="decimal" id="porcentaje" name="porcentaje" placeholder="Porcentaje de ganancia" required="required" class="form-control">
+                                </div>
+                            </div>
+
+                            <div class="form-group mb-3">
+                                <label for="proveedor">Proveedor</label>
+                                <input type="text" id="proveedor" name="proveedor" placeholder="Nombre del proveedor" required="required" class="form-control">
+                            </div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary" data-dismiss="modal">Cerrar</button>
+                            <input type='submit' class="btn btn-success actualizar" value="Agregar">
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+
         <?php require('../assets/templates/modal.html'); ?>
         <!-- Bootstrap -->
         <script src="../vendors/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
@@ -266,9 +364,26 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
                 const form = document.getElementById('demo-form2');
                 const select = document.getElementById('sucursal'); // Asegúrate de que el select tenga este ID
 
-                const selectedValue = select.value; // Guarda la opción seleccionada
+                const selectedValue = select ? select.value : ''; // Guarda la opción seleccionada
                 form.reset(); // Resetea el formulario
-                select.value = selectedValue; // Restablece la opción seleccionada
+                if (select) {
+                    select.value = selectedValue; // Restablece la opción seleccionada
+                }
+
+                // Limpia la selección/búsqueda de producto y vuelve a los textos por defecto.
+                const producto = document.getElementById('producto');
+                if (producto) {
+                    producto.innerHTML = '<option value="">-- Indique un filtro --</option>';
+                }
+                precio_consultado = undefined;
+                producto_consultado = undefined;
+
+                const labelComprado = document.getElementById('label-comprado');
+                if (labelComprado) labelComprado.textContent = 'Unidades compradas';
+                const comprado = document.getElementById('comprado');
+                if (comprado) comprado.placeholder = 'Cantidad de unidades compradas';
+                const labelCantidad = document.getElementById('label-cantidad');
+                if (labelCantidad) labelCantidad.textContent = 'Unidades por bulto';
             }
 
             $(document).on('change', '#sucursal', function() {
@@ -436,8 +551,10 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
                 if (!json) return;
                 if (json.success) {
                     Alerta.mostrar('success', json.message);
-                    form.reset(); // Opcional: limpia el formulario
-                    cargarTabla()
+                    // El modal permanece abierto: solo se limpian los datos de la compra,
+                    // conservando la sucursal seleccionada.
+                    form_reset();
+                    cargarTabla();
                 } else {
                     Alerta.mostrar('warning', 'Hubo un problema ' + json.message);
                 }
@@ -445,10 +562,20 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
 
 
             // CARGAR LA TABLA CON LAS COMPRAS
-            function cargarTabla() {
-                const tabla = document.getElementById('datatable')
+            function obtenerFiltrosCompras() {
+                return {
+                    sucursal: (document.getElementById('filtro-sucursal') || {}).value || '',
+                    producto: ((document.getElementById('filtro-producto') || {}).value || '').trim(),
+                    usuario: (document.getElementById('filtro-usuario') || {}).value || ''
+                };
+            }
 
-                fetch('../../configurar/listado_compras.php')
+            function cargarTabla() {
+                const tabla = document.getElementById('tbody-compras');
+                if (!tabla) return;
+
+                const params = new URLSearchParams(obtenerFiltrosCompras());
+                fetch('../../configurar/listado_compras.php?' + params.toString())
                     .then(res => res.text())
                     .then(text => {
                         tabla.innerHTML = text;
@@ -458,6 +585,44 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
                         Alerta.mostrar('error', 'No se pudo contactar con el servidor');
                     });
             }
+
+            // Filtros de la tabla de compras
+            const filtroSucursalEl = document.getElementById('filtro-sucursal');
+            if (filtroSucursalEl) {
+                filtroSucursalEl.addEventListener('change', cargarTabla);
+            }
+            const filtroUsuarioEl = document.getElementById('filtro-usuario');
+            if (filtroUsuarioEl) {
+                filtroUsuarioEl.addEventListener('change', cargarTabla);
+            }
+            const filtroProductoEl = document.getElementById('filtro-producto');
+            if (filtroProductoEl) {
+                let temporizadorProducto = null;
+                filtroProductoEl.addEventListener('input', function() {
+                    clearTimeout(temporizadorProducto);
+                    temporizadorProducto = setTimeout(cargarTabla, 300);
+                });
+            }
+            const btnLimpiarFiltros = document.getElementById('btn-limpiar-filtros');
+            if (btnLimpiarFiltros) {
+                btnLimpiarFiltros.addEventListener('click', function() {
+                    if (filtroSucursalEl) filtroSucursalEl.value = '';
+                    if (filtroProductoEl) filtroProductoEl.value = '';
+                    if (filtroUsuarioEl) filtroUsuarioEl.value = '';
+                    cargarTabla();
+                });
+            }
+
+            // Abrir el formulario de registro en un modal
+            const btnNuevaCompra = document.getElementById('btn-nueva-compra');
+            if (btnNuevaCompra) {
+                btnNuevaCompra.addEventListener('click', function() {
+                    if (window.jQuery && window.jQuery('#modal-nueva-compra').modal) {
+                        window.jQuery('#modal-nueva-compra').modal('show');
+                    }
+                });
+            }
+
             cargarTabla()
 
 
