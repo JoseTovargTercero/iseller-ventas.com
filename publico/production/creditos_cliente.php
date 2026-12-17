@@ -276,15 +276,16 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
       display: inline-flex;
       align-items: center;
       justify-content: center;
+      width: 30px;
+      height: 30px;
+      flex: 0 0 auto;
       background: rgba(45,212,160,.12);
       border: 1px solid rgba(45,212,160,.35);
       color: var(--dash-mint);
-      font-size: 11px;
-      font-weight: 600;
-      padding: 4px 10px;
+      font-size: 16px;
+      padding: 0;
       border-radius: 8px;
       cursor: pointer;
-      white-space: nowrap;
       transition: background .2s ease;
     }
     .btn-detalles-producto:hover { background: rgba(45,212,160,.22); }
@@ -309,6 +310,12 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
     .detalle-credito-item b { color: var(--dash-text); text-align: right; }
 
     @media (max-width: 767px) {
+      .right_col { padding: 12px 10px !important; }
+      .dash-header { margin-bottom: 16px; }
+      .dash-panel { padding-left: 0; padding-right: 0; }
+      .dash-panel .panel-header { padding-left: 12px; padding-right: 12px; }
+      .dash-table-wrap { padding: 0 0 12px; }
+
       #tabla-creditos { display: block; width: 100%; }
       #tabla-creditos thead { display: none; }
       #tabla-creditos tbody { display: block; width: 100%; }
@@ -905,7 +912,7 @@ async function cargarCreditos() {
                 <span class="producto-movil-cant">${escapeHtml(sub.cantidad)}</span>
                 <span class="producto-movil-nombre">${escapeHtml(nombre)}</span>
                 <span class="producto-movil-usd">${usd} <small>$</small></span>
-                <button type="button" class="btn-detalles-producto" onclick="verDetallesProducto(this)"
+                <button type="button" class="btn-detalles-producto" onclick="verDetallesProducto(this)" title="Ver detalles" aria-label="Ver detalles"
                   data-compra="${escapeHtml(ord.id)}"
                   data-fecha="${escapeHtml(ord.fecha)}"
                   data-cantidad="${escapeHtml(sub.cantidad)}"
@@ -914,7 +921,7 @@ async function cargarCreditos() {
                   data-usuario="${escapeHtml(usuario)}"
                   data-usd="${escapeHtml(usd)}"
                   data-cop="${escapeHtml(cop)}"
-                  data-bs="${escapeHtml(bs)}">Ver detalles</button>
+                  data-bs="${escapeHtml(bs)}"><ion-icon name="eye-outline"></ion-icon></button>
               </div>
             </td>
           </tr>`);
