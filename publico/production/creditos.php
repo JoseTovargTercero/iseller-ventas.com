@@ -449,6 +449,11 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
               let count = 1;
               for (var i = 0; i < data.length; i++) {
                 const nombreEnlace = data[i].cliente || data[i].nombre_base || '';
+                const cedulaEnlace = String(data[i].cedula || '').trim();
+                const paramsDetalle = new URLSearchParams();
+                if (nombreEnlace) paramsDetalle.set('cliente', nombreEnlace);
+                if (cedulaEnlace !== '') paramsDetalle.set('cedula', cedulaEnlace);
+                const urlDetalle = 'creditos_cliente.php?' + paramsDetalle.toString();
                 tabla.row.add([
                   count++,
                   celdaCliente(data[i]),
@@ -458,7 +463,7 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
                   data[i].suma_monto ? '$ ' + data[i].suma_monto : '-',
                   celdaSucursal(data[i]),
                   celdaUsuario(data[i]),
-                  `<a class="btn-detalles" href="creditos_cliente.php?cliente=${encodeURIComponent(nombreEnlace)}" title="Ver detalles">
+                  `<a class="btn-detalles" href="${urlDetalle}" title="Ver detalles">
               <ion-icon name="eye-outline"></ion-icon>
             </a>`
                 ]);

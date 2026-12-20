@@ -10,8 +10,9 @@ credito_asegurar_columnas($conexion);
 
 header('Content-Type: application/json; charset=utf-8');
 
-$cliente = $_POST['cliente'] ?? null;
-if (!$cliente) {
+$cliente = trim((string) ($_POST['cliente'] ?? ''));
+$cedula = trim((string) ($_POST['cedula'] ?? ''));
+if ($cliente === '' && $cedula === '') {
     http_response_code(401);
     echo json_encode(['error' => 'No autorizado']);
     exit;
@@ -116,11 +117,16 @@ $sql = "SELECT creditos.tipoCompra,
      LEFT JOIN sucursales AS S
             ON S.id = COALESCE(NULLIF(creditos.sucursal_id, 0), orden.id_sucursal)
      LEFT JOIN usuarios AS U ON U.id = orden.usuario
-         WHERE creditos.estado = '2' AND creditos.negocio = ? AND creditos.bss_id = ?
+         WHERE creditos.estado = '2' AND creditos.bss_id = ?
+           AND " . ($cedula !== '' ? "TRIM(creditos.cedula) = ?" : "creditos.negocio = ?") . "
       ORDER BY creditos.negocio DESC";
 
 $stmt = $conexion->prepare($sql);
-$stmt->bind_param('si', $cliente, $bss_id);
+if ($cedula !== '') {
+    $stmt->bind_param('is', $bss_id, $cedula);
+} else {
+    $stmt->bind_param('si', $cliente, $bss_id);
+}
 $stmt->execute();
 $res = $stmt->get_result();
 

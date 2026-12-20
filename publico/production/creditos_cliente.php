@@ -35,17 +35,34 @@ function formatear_telefono_whatsapp(string $digitos): string
 
 if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
   $topnav = topnav();
-  $cliente = $_GET['cliente'];
+  $cliente = trim((string) ($_GET['cliente'] ?? ''));
+  $cedulaCliente = trim((string) ($_GET['cedula'] ?? ''));
 
-  // Cédula del cliente a partir de sus créditos activos
-  $cedulaCliente = '';
-  $stmtCedula = $conexion->prepare("SELECT TRIM(cedula) AS cedula FROM creditos WHERE negocio = ? AND bss_id = ? AND estado = '2' AND TRIM(COALESCE(cedula, '')) <> '' LIMIT 1");
-  if ($stmtCedula) {
-    $stmtCedula->bind_param('si', $cliente, $bss_id);
-    $stmtCedula->execute();
-    $rowCedula = $stmtCedula->get_result()->fetch_assoc();
-    $stmtCedula->close();
-    if ($rowCedula) $cedulaCliente = trim($rowCedula['cedula'] ?? '');
+  if ($cliente === '' && $cedulaCliente === '') {
+    header('Location: creditos.php');
+    exit;
+  }
+
+  // Si viene cédula desde el listado, se usa para ubicar todos sus créditos.
+  // Si solo viene el nombre, se intenta resolver la cédula con sus créditos activos.
+  if ($cedulaCliente === '') {
+    $stmtCedula = $conexion->prepare("SELECT TRIM(cedula) AS cedula FROM creditos WHERE negocio = ? AND bss_id = ? AND estado = '2' AND TRIM(COALESCE(cedula, '')) <> '' LIMIT 1");
+    if ($stmtCedula) {
+      $stmtCedula->bind_param('si', $cliente, $bss_id);
+      $stmtCedula->execute();
+      $rowCedula = $stmtCedula->get_result()->fetch_assoc();
+      $stmtCedula->close();
+      if ($rowCedula) $cedulaCliente = trim($rowCedula['cedula'] ?? '');
+    }
+  } elseif ($cliente === '') {
+    $stmtNombre = $conexion->prepare("SELECT TRIM(negocio) AS negocio FROM creditos WHERE TRIM(COALESCE(cedula, '')) = ? AND bss_id = ? AND estado = '2' AND TRIM(COALESCE(negocio, '')) <> '' ORDER BY negocio DESC LIMIT 1");
+    if ($stmtNombre) {
+      $stmtNombre->bind_param('si', $cedulaCliente, $bss_id);
+      $stmtNombre->execute();
+      $rowNombre = $stmtNombre->get_result()->fetch_assoc();
+      $stmtNombre->close();
+      if ($rowNombre) $cliente = trim($rowNombre['negocio'] ?? '');
+    }
   }
 
   // Teléfono del cliente para compartir la deuda por WhatsApp
@@ -804,12 +821,20 @@ if ($_SESSION['nivel'] == 1 || $_SESSION['nivel'] == 2) {
 
 <script>
 const cliente = <?php echo json_encode($cliente); ?>;
+const cedulaCliente = <?php echo json_encode($cedulaCliente); ?>;
 const telefonoCliente = <?php echo json_encode($telefonoCliente); ?>;
 let creditosCount = null;
 let abonosCount = 0;
 let deudaActual = null;
 let ordenesCredito = [];
 let deudaInicialUSD = 0;
+
+function datosClienteBody() {
+  const params = new URLSearchParams();
+  if (cliente) params.set('cliente', cliente);
+  if (cedulaCliente) params.set('cedula', cedulaCliente);
+  return params.toString();
+}
 
 function escapeHtml(valor) {
   return String(valor == null ? '' : valor).replace(/[&<>"']/g, function(c) {
@@ -870,7 +895,7 @@ async function cargarCreditos() {
     const res = await fetch('../../configurar/creditos_por_cliente.php', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: `cliente=${encodeURIComponent(cliente)}`
+      body: datosClienteBody()
     });
     if (!res.ok) throw new Error('Error al obtener datos');
     const data = await res.json();
@@ -1055,7 +1080,7 @@ async function cargarDeuda() {
     const res = await fetch('../../configurar/creditos_por_cliente_total_abonado.php', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: `cliente=${encodeURIComponent(cliente)}`
+      body: datosClienteBody()
     });
     if (!res.ok) throw new Error('Error al obtener datos');
     const data = await res.json();
@@ -1286,7 +1311,7 @@ function formatearTelefonoWhatsApp(digitos) {
 function guardarTelefono(telefono) {
   const fd = new FormData();
   fd.append('telefono', telefono);
-  fetch(`creditos_cliente.php?cliente=${encodeURIComponent(cliente)}`, { method: 'POST', body: fd }).catch(() => {});
+  fetch('creditos_cliente.php?' + datosClienteBody(), { method: 'POST', body: fd }).catch(() => {});
 }
 
 function textoDeuda() {

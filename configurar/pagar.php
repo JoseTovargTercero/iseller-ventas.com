@@ -59,10 +59,12 @@ try {
         echo json_encode(["success" => false, "message" => "Crédito no encontrado."]);
         exit();
     }
-    // saca el nombre del cliente
+    // saca el nombre y la cédula del cliente
     $cliente = null;
+    $cedulaCliente = '';
     while ($row = $result->fetch_assoc()) {
         $cliente = $row['negocio'];
+        $cedulaCliente = trim((string) ($row['cedula'] ?? ''));
     }
     if ($cliente === null) {
         $conexion->rollback();
@@ -111,20 +113,58 @@ try {
 
 
 
-    $stmt = $conexion->prepare("SELECT * FROM creditos WHERE negocio = ? AND estado != '1'");
-    $stmt->bind_param("s", $cliente);
+    if ($cedulaCliente !== '') {
+        $stmt = $conexion->prepare("SELECT COUNT(*) AS pendientes FROM creditos WHERE TRIM(COALESCE(cedula, '')) = ? AND bss_id = ? AND estado != '1'");
+        $stmt->bind_param("si", $cedulaCliente, $bss_id);
+    } else {
+        $stmt = $conexion->prepare("SELECT COUNT(*) AS pendientes FROM creditos WHERE negocio = ? AND bss_id = ? AND estado != '1'");
+        $stmt->bind_param("si", $cliente, $bss_id);
+    }
     $stmt->execute();
     $result = $stmt->get_result();
+    $rowPendientes = $result->fetch_assoc();
+    $pendientes = (int) ($rowPendientes['pendientes'] ?? 0);
+    $stmt->close();
 
-    if ($result->num_rows === 0) {
-
-        $stmtd = $conexion->prepare("DELETE FROM abonos WHERE cliente = ?");
-        $stmtd->bind_param("s", $cliente);
-        $stmtd->execute();
-        $stmtd->close();
+    if ($pendientes === 0) {
+        if ($cedulaCliente !== '') {
+            // Los abonos se guardan por nombre; se eliminan los de todas las
+            // variantes de nombre asociadas a la misma cédula.
+            $nombresAbonos = [];
+            $stmtN = $conexion->prepare("SELECT DISTINCT TRIM(negocio) AS negocio FROM creditos WHERE TRIM(COALESCE(cedula, '')) = ? AND bss_id = ? AND TRIM(COALESCE(negocio, '')) <> ''");
+            if ($stmtN) {
+                $stmtN->bind_param("si", $cedulaCliente, $bss_id);
+                $stmtN->execute();
+                $resN = $stmtN->get_result();
+                while ($rowN = $resN->fetch_assoc()) {
+                    $nombreN = trim((string) ($rowN['negocio'] ?? ''));
+                    if ($nombreN !== '') $nombresAbonos[$nombreN] = true;
+                }
+                $stmtN->close();
+            }
+            if ($cliente !== null && trim((string) $cliente) !== '') {
+                $nombresAbonos[trim((string) $cliente)] = true;
+            }
+            if ($nombresAbonos) {
+                $listaNombres = array_keys($nombresAbonos);
+                $marcadores = implode(',', array_fill(0, count($listaNombres), '?'));
+                $stmtd = $conexion->prepare("DELETE FROM abonos WHERE bss_id = ? AND cliente IN ($marcadores)");
+                if ($stmtd) {
+                    $tipos = 'i' . str_repeat('s', count($listaNombres));
+                    $parametros = array_merge([$bss_id], $listaNombres);
+                    $stmtd->bind_param($tipos, ...$parametros);
+                    $stmtd->execute();
+                    $stmtd->close();
+                }
+            }
+        } else {
+            $stmtd = $conexion->prepare("DELETE FROM abonos WHERE cliente = ? AND bss_id = ?");
+            $stmtd->bind_param("si", $cliente, $bss_id);
+            $stmtd->execute();
+            $stmtd->close();
+        }
         $msg = "finalizado";
     }
-    $stmt->close();
 
 
 

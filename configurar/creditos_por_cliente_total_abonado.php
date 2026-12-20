@@ -8,9 +8,10 @@ require("_calculadrora_precios.php");
 $calculadora = new CalculadoraPrecios($pesoDolar, $peso_bolivar, $dolarBolivar, $bolivar_peso, $bcv, $data_monedas, $conexion, (int) $bss_id);
 //header('Content-Type: application/json; charset=utf-8');
 
-// Validar cliente
-$cliente = $_POST['cliente'] ?? null;
-if (!$cliente) {
+// Validar cliente (por cédula si está disponible; si no, por nombre)
+$cliente = trim((string) ($_POST['cliente'] ?? ''));
+$cedula = trim((string) ($_POST['cedula'] ?? ''));
+if ($cliente === '' && $cedula === '') {
     http_response_code(401);
     echo json_encode(['error' => 'No autorizado']);
     exit;
@@ -21,21 +22,48 @@ if (!$cliente) {
 
 
 $abonos = [];
-$stmt = $conexion->prepare("SELECT * FROM abonos WHERE cliente = ? AND bss_id = ?");
-$stmt->bind_param("si", $cliente, $bss_id);
-$stmt->execute();
-$result = $stmt->get_result();
+$nombresAbonos = [];
+if ($cliente !== '') $nombresAbonos[$cliente] = true;
 
-while ($row = $result->fetch_assoc()) {
-    $abonos[] = [
-        "id"  => $row["id"],
-        "monto"  => $row["monto"],
-        "moneda" => $row["moneda"],
-        "fecha"  => $row["fecha"]
-    ];
+// Los abonos se guardan por nombre. Si el cliente tiene créditos con variantes
+// de nombre bajo la misma cédula, se incluyen todos para no ocultar abonos.
+if ($cedula !== '') {
+    $stmtNombres = $conexion->prepare("SELECT DISTINCT TRIM(negocio) AS negocio FROM creditos WHERE TRIM(COALESCE(cedula, '')) = ? AND bss_id = ? AND TRIM(COALESCE(negocio, '')) <> ''");
+    if ($stmtNombres) {
+        $stmtNombres->bind_param('si', $cedula, $bss_id);
+        $stmtNombres->execute();
+        $resNombres = $stmtNombres->get_result();
+        while ($rowNombre = $resNombres->fetch_assoc()) {
+            $nombreCredito = trim((string) ($rowNombre['negocio'] ?? ''));
+            if ($nombreCredito !== '') $nombresAbonos[$nombreCredito] = true;
+        }
+        $stmtNombres->close();
+    }
 }
 
-$stmt->close();
+if ($nombresAbonos) {
+    $listaNombres = array_keys($nombresAbonos);
+    $marcadores = implode(',', array_fill(0, count($listaNombres), '?'));
+    $stmt = $conexion->prepare("SELECT * FROM abonos WHERE bss_id = ? AND cliente IN ($marcadores) ORDER BY id ASC");
+    if ($stmt) {
+        $tipos = 'i' . str_repeat('s', count($listaNombres));
+        $parametros = array_merge([$bss_id], $listaNombres);
+        $stmt->bind_param($tipos, ...$parametros);
+        $stmt->execute();
+        $result = $stmt->get_result();
+
+        while ($row = $result->fetch_assoc()) {
+            $abonos[] = [
+                "id"  => $row["id"],
+                "monto"  => $row["monto"],
+                "moneda" => $row["moneda"],
+                "fecha"  => $row["fecha"]
+            ];
+        }
+
+        $stmt->close();
+    }
+}
 
 
 
@@ -263,11 +291,16 @@ $sql = "SELECT creditos.order_id,
     LEFT JOIN sucursales AS S
            ON S.id = COALESCE(NULLIF(creditos.sucursal_id, 0), orden.id_sucursal)
     LEFT JOIN usuarios AS U ON U.id = orden.usuario
-         WHERE creditos.estado = '2' AND creditos.negocio = ? AND creditos.bss_id = ?
+         WHERE creditos.estado = '2' AND creditos.bss_id = ?
+           AND " . ($cedula !== '' ? "TRIM(creditos.cedula) = ?" : "creditos.negocio = ?") . "
       ORDER BY creditos.negocio DESC";
 
 $stmt = $conexion->prepare($sql);
-$stmt->bind_param('si', $cliente, $bss_id);
+if ($cedula !== '') {
+    $stmt->bind_param('is', $bss_id, $cedula);
+} else {
+    $stmt->bind_param('si', $cliente, $bss_id);
+}
 $stmt->execute();
 $res = $stmt->get_result();
 

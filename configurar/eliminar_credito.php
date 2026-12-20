@@ -25,7 +25,7 @@ if ($orderId <= 0) {
 
 // Crédito activo + orden del mismo negocio
 $stmt = $conexion->prepare(
-    "SELECT c.negocio, c.estado, c.tipoCompra, o.id_sucursal
+    "SELECT c.negocio, c.cedula, c.estado, c.tipoCompra, o.id_sucursal
        FROM creditos c
        INNER JOIN orden o ON o.id = c.order_id
       WHERE c.order_id = ? AND o.bss_id = ?
@@ -44,7 +44,27 @@ if ($nivel === 2 && (int) $_SESSION['sucursal'] !== (int) $credito['id_sucursal'
 }
 
 $negocio = $credito['negocio'];
+$cedulaCredito = trim((string) ($credito['cedula'] ?? ''));
 $abonosEliminados = 0;
+
+// Nombres asociados a la cédula para borrar sus abonos si la cuenta queda cerrada.
+$nombresAbonos = [];
+if ($cedulaCredito !== '') {
+    $stmtNombres = $conexion->prepare("SELECT DISTINCT TRIM(negocio) AS negocio FROM creditos WHERE TRIM(COALESCE(cedula, '')) = ? AND bss_id = ? AND TRIM(COALESCE(negocio, '')) <> ''");
+    if ($stmtNombres) {
+        $stmtNombres->bind_param('si', $cedulaCredito, $bss_id);
+        $stmtNombres->execute();
+        $resNombres = $stmtNombres->get_result();
+        while ($rowNombre = $resNombres->fetch_assoc()) {
+            $nombreN = trim((string) ($rowNombre['negocio'] ?? ''));
+            if ($nombreN !== '') $nombresAbonos[$nombreN] = true;
+        }
+        $stmtNombres->close();
+    }
+}
+if ($negocio !== null && trim((string) $negocio) !== '') {
+    $nombresAbonos[trim((string) $negocio)] = true;
+}
 
 try {
     $conexion->begin_transaction();
@@ -65,20 +85,39 @@ try {
     $stmt->close();
 
     // ¿Quedan créditos pendientes del cliente?
-    $stmt = $conexion->prepare("SELECT COUNT(*) FROM creditos WHERE negocio = ? AND bss_id = ? AND estado != 1");
-    $stmt->bind_param('si', $negocio, $bss_id);
+    if ($cedulaCredito !== '') {
+        $stmt = $conexion->prepare("SELECT COUNT(*) AS pendientes FROM creditos WHERE TRIM(COALESCE(cedula, '')) = ? AND bss_id = ? AND estado != 1");
+        $stmt->bind_param('si', $cedulaCredito, $bss_id);
+    } else {
+        $stmt = $conexion->prepare("SELECT COUNT(*) AS pendientes FROM creditos WHERE negocio = ? AND bss_id = ? AND estado != 1");
+        $stmt->bind_param('si', $negocio, $bss_id);
+    }
     $stmt->execute();
-    $stmt->bind_result($pendientes);
-    $stmt->fetch();
+    $resPendientes = $stmt->get_result()->fetch_assoc();
+    $pendientes = (int) ($resPendientes['pendientes'] ?? 0);
     $stmt->close();
 
     // Cuenta cerrada: sin deuda pendiente, los abonos ya no tienen respaldo
-    if ((int) $pendientes === 0) {
-        $stmt = $conexion->prepare("DELETE FROM abonos WHERE cliente = ? AND bss_id = ?");
-        $stmt->bind_param('si', $negocio, $bss_id);
-        $stmt->execute();
-        $abonosEliminados = $stmt->affected_rows;
-        $stmt->close();
+    if ($pendientes === 0) {
+        if ($cedulaCredito !== '' && $nombresAbonos) {
+            $listaNombres = array_keys($nombresAbonos);
+            $marcadores = implode(',', array_fill(0, count($listaNombres), '?'));
+            $stmt = $conexion->prepare("DELETE FROM abonos WHERE bss_id = ? AND cliente IN ($marcadores)");
+            if ($stmt) {
+                $tipos = 'i' . str_repeat('s', count($listaNombres));
+                $parametros = array_merge([$bss_id], $listaNombres);
+                $stmt->bind_param($tipos, ...$parametros);
+                $stmt->execute();
+                $abonosEliminados = $stmt->affected_rows;
+                $stmt->close();
+            }
+        } else {
+            $stmt = $conexion->prepare("DELETE FROM abonos WHERE cliente = ? AND bss_id = ?");
+            $stmt->bind_param('si', $negocio, $bss_id);
+            $stmt->execute();
+            $abonosEliminados = $stmt->affected_rows;
+            $stmt->close();
+        }
     }
 
     $conexion->commit();
