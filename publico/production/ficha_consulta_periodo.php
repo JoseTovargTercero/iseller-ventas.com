@@ -94,7 +94,7 @@ $filtros = "s.bss_id = ?
             AND oa.product_id IN ($idsVentaSql)
             AND o.created >= ?
             AND o.created < DATE_ADD(?, INTERVAL 1 SECOND)
-            AND o.status IN (1, 4)";
+            AND o.status IN (1, 2, 4)";
 $tipos   = 'iss';
 $params  = [$bss_id, $inicioRango, $finRango];
 
