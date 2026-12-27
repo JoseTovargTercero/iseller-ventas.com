@@ -8,6 +8,8 @@
  * las sucursales o filtrar por una; el nivel 2 solo ve su sucursal asignada.
  *
  * GET: limite=10|15|20|25, sucursal=<id opcional>
+ *      firma=<md5> y espera=<0..15> para long polling (la petición espera
+ *      hasta que cambie la firma o venza el tiempo indicado).
  */
 error_reporting(E_ALL & ~E_NOTICE & ~E_WARNING & ~E_DEPRECATED);
 ini_set('display_errors', '0');
@@ -28,6 +30,57 @@ function vtr_responder(array $payload, int $codigo = 200): void
         JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE
     );
     exit;
+}
+
+/**
+ * Firma estable del estado visible de las últimas ventas.
+ * Permite detectar cambios (nueva venta, cambio de estado o edición) sin
+ * volver a construir toda la respuesta en cada comprobación.
+ */
+function vtr_firma_desde_filas(array $filas, int $limite): string
+{
+    $partes = ['L' . $limite];
+    foreach ($filas as $fila) {
+        $partes[] = (int) ($fila['id'] ?? 0)
+            . ':' . (int) ($fila['status'] ?? 0)
+            . ':' . trim((string) ($fila['total_price'] ?? ''))
+            . ':' . trim((string) ($fila['cliente'] ?? ''));
+    }
+    return md5(implode('|', $partes));
+}
+
+function vtr_firma_actual($conexion, int $bssId, int $sucursalId, int $limite): string
+{
+    $sql = "SELECT id, status, total_price, cliente
+            FROM orden
+            WHERE bss_id = ? AND status IN (1, 2, 4)";
+    $tipos = 'i';
+    $params = [$bssId];
+    if ($sucursalId > 0) {
+        $sql .= " AND id_sucursal = ?";
+        $tipos .= 'i';
+        $params[] = $sucursalId;
+    }
+    $sql .= " ORDER BY id DESC LIMIT ?";
+    $tipos .= 'i';
+    $params[] = $limite;
+
+    $stmt = $conexion->prepare($sql);
+    if (!$stmt) {
+        return '';
+    }
+    $stmt->bind_param($tipos, ...$params);
+    if (!$stmt->execute()) {
+        $stmt->close();
+        return '';
+    }
+    $res = $stmt->get_result();
+    $filas = [];
+    while ($fila = $res->fetch_assoc()) {
+        $filas[] = $fila;
+    }
+    $stmt->close();
+    return vtr_firma_desde_filas($filas, $limite);
 }
 
 $nivel = (int) ($_SESSION['nivel'] ?? 0);
@@ -61,6 +114,32 @@ if (!in_array($limite, [10, 15, 20, 25], true)) {
 }
 
 $sucursalId = $nivel === 2 ? $sucursalSesion : max(0, (int) ($_GET['sucursal'] ?? 0));
+
+// Long polling: si el cliente envía la firma de lo que ya tiene y pide
+// espera, la petición se mantiene abierta hasta que cambie el estado visible
+// (nueva venta, cambio de estado...) o venza el tiempo máximo. Así la ventana
+// recibe la venta en cuanto se registra, sin pedir cada pocos segundos.
+$firmaCliente = trim((string) ($_GET['firma'] ?? ''));
+if (preg_match('/^[a-f0-9]{32}$/', $firmaCliente) !== 1) {
+    $firmaCliente = '';
+}
+$esperaSolicitada = max(0, min(15, (int) ($_GET['espera'] ?? 0)));
+
+if ($firmaCliente !== '' && $esperaSolicitada > 0) {
+    $firmaEnCurso = vtr_firma_actual($conexion, $bssId, $sucursalId, $limite);
+    if ($firmaEnCurso !== '' && $firmaEnCurso === $firmaCliente) {
+        set_time_limit($esperaSolicitada + 15);
+        ignore_user_abort(false);
+        $finEspera = microtime(true) + $esperaSolicitada;
+        while (microtime(true) < $finEspera) {
+            usleep(500000);
+            $firmaEnCurso = vtr_firma_actual($conexion, $bssId, $sucursalId, $limite);
+            if ($firmaEnCurso !== $firmaCliente) {
+                break;
+            }
+        }
+    }
+}
 
 /* ── Últimas ventas ───────────────────────────────────────────────────── */
 $sql = "SELECT o.id, o.status, o.total_price, o.total_price_bs, o.total_price_cop,
@@ -97,12 +176,17 @@ while ($fila = $res->fetch_assoc()) {
 }
 $stmt->close();
 
+$firmaNueva = vtr_firma_desde_filas($ordenes, $limite);
+$sinCambios = $firmaCliente !== '' && $firmaNueva === $firmaCliente;
+
 if (empty($ordenes)) {
     vtr_responder([
         'ok' => true,
         'limite' => $limite,
         'sucursal' => $sucursalId,
         'actualizado' => date('Y-m-d H:i:s'),
+        'firma' => $firmaNueva,
+        'sin_cambios' => $sinCambios,
         'ultima_id' => 0,
         'total' => 0,
         'total_usd' => 0.0,
@@ -317,6 +401,8 @@ vtr_responder([
     'limite' => $limite,
     'sucursal' => $sucursalId,
     'actualizado' => date('Y-m-d H:i:s'),
+    'firma' => $firmaNueva,
+    'sin_cambios' => $sinCambios,
     'ultima_id' => (int) $ordenes[0]['id'],
     'total' => count($ventas),
     'total_usd' => round($totalUsd, 2),

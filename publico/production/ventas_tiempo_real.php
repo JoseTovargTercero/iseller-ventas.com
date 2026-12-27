@@ -962,8 +962,11 @@ $limiteInicial = 10;
         (function () {
             'use strict';
 
-            const REFRESCO_MS = 4000;
+            const ESPERA_LONG_POLL = 15; // segundos que el servidor mantiene abierta la escucha
             const LIMITES_VALIDOS = [10, 15, 20, 25];
+            const TIMEOUT_NORMAL_MS = 12000;
+            const TIMEOUT_ESPERA_MS = (ESPERA_LONG_POLL + 10) * 1000;
+            const REINTENTO_ERROR_MS = 3000;
 
             const listaEl = document.getElementById('vtr-lista');
             const liveEl = document.getElementById('vtr-live');
@@ -981,8 +984,9 @@ $limiteInicial = 10;
             const countPillEl = document.getElementById('vtr-count-pill');
 
             let limite = 10;
-            let cargando = false;
-            let recargaPendiente = false;
+            let firmaActual = '';
+            let enCurso = false;
+            let esperandoCambios = false;
             let inicializado = false;
             let reiniciarDeteccion = false;
             let idsVistos = new Set();
@@ -990,8 +994,9 @@ $limiteInicial = 10;
             let nuevasSesion = 0;
             let ultimoKey = '';
             let ultimaCargaOkMs = 0;
-            let ultimaSolicitudMs = 0;
             let ultimoError = '';
+            let controlador = null;
+            let temporizador = null;
 
             const fmtNumero = function (valor, decimales) {
                 const dec = typeof decimales === 'number' ? decimales : 2;
@@ -1044,8 +1049,10 @@ $limiteInicial = 10;
                     fijarEstado('is-paused', 'Pausado', 'La actualización se reanuda al volver a esta pestaña.');
                     return;
                 }
-                if (cargando) {
-                    if (ultimaCargaOkMs) {
+                if (enCurso) {
+                    if (esperandoCambios) {
+                        fijarEstado('is-live', 'En vivo', 'Escuchando nuevas ventas…');
+                    } else if (ultimaCargaOkMs) {
                         fijarEstado('is-live', 'En vivo', 'Actualizando…');
                     } else if (ultimoError) {
                         fijarEstado('is-error', 'Sin conexión', 'Reintentando conexión…');
@@ -1059,7 +1066,7 @@ $limiteInicial = 10;
                     return;
                 }
                 const segundos = ultimaCargaOkMs ? Math.max(0, Math.floor((Date.now() - ultimaCargaOkMs) / 1000)) : null;
-                let sub = 'Se actualiza cada ' + Math.round(REFRESCO_MS / 1000) + ' s';
+                let sub = 'Escuchando nuevas ventas…';
                 if (segundos !== null) {
                     sub = segundos <= 1 ? 'Actualizado hace un instante' : 'Actualizado hace ' + segundos + ' s';
                 }
@@ -1268,27 +1275,90 @@ $limiteInicial = 10;
                 };
             };
 
-            const cargarVentas = async function () {
-                if (cargando) {
-                    recargaPendiente = true;
+            const limpiarTemporizador = function () {
+                if (temporizador) {
+                    clearTimeout(temporizador);
+                    temporizador = null;
+                }
+            };
+
+            const cancelarPeticion = function () {
+                const c = controlador;
+                controlador = null;
+                enCurso = false;
+                esperandoCambios = false;
+                if (c) {
+                    try { c.abort(); } catch (e) { /* sin problema */ }
+                }
+                if (refrescarBtn) {
+                    refrescarBtn.disabled = false;
+                    refrescarBtn.classList.remove('is-loading');
+                }
+            };
+
+            const terminarPeticion = function (controller) {
+                if (controlador !== controller) return;
+                controlador = null;
+                enCurso = false;
+                esperandoCambios = false;
+                if (refrescarBtn) {
+                    refrescarBtn.disabled = false;
+                    refrescarBtn.classList.remove('is-loading');
+                }
+            };
+
+            const programarSiguiente = function (ms) {
+                limpiarTemporizador();
+                if (document.visibilityState === 'hidden') {
+                    actualizarTiempoEstado();
+                    return;
+                }
+                temporizador = setTimeout(function () {
+                    temporizador = null;
+                    cargarVentas();
+                }, Math.max(0, ms || 0));
+                actualizarTiempoEstado();
+            };
+
+            const cargarVentas = async function (opciones) {
+                const inmediato = !!(opciones && opciones.inmediato);
+
+                if (document.visibilityState === 'hidden') {
+                    actualizarTiempoEstado();
                     return;
                 }
 
+                if (enCurso) {
+                    if (!inmediato) return;
+                    cancelarPeticion();
+                }
+                limpiarTemporizador();
+
                 const filtros = filtrosActuales();
-                cargando = true;
-                ultimaSolicitudMs = Date.now();
+                // Solo se pide espera cuando ya se tiene una firma de referencia.
+                const usarFirma = !inmediato && firmaActual !== '' && !reiniciarDeteccion;
+                const controller = new AbortController();
+                controlador = controller;
+                enCurso = true;
+                esperandoCambios = usarFirma;
+
                 if (refrescarBtn) {
-                    refrescarBtn.disabled = true;
-                    refrescarBtn.classList.add('is-loading');
+                    refrescarBtn.disabled = !usarFirma;
+                    refrescarBtn.classList.toggle('is-loading', !usarFirma);
                 }
                 actualizarTiempoEstado();
 
-                const controller = new AbortController();
-                const timeoutId = setTimeout(function () { controller.abort(); }, 12000);
+                const timeoutId = setTimeout(function () {
+                    try { controller.abort(); } catch (e) { /* sin problema */ }
+                }, usarFirma ? TIMEOUT_ESPERA_MS : TIMEOUT_NORMAL_MS);
                 const params = new URLSearchParams();
                 params.set('limite', String(filtros.limite));
                 params.set('_', String(Date.now()));
                 if (filtros.sucursal !== '') params.set('sucursal', filtros.sucursal);
+                if (usarFirma) {
+                    params.set('firma', firmaActual);
+                    params.set('espera', String(ESPERA_LONG_POLL));
+                }
 
                 try {
                     const fetchFn = typeof window.fetchSilencioso === 'function'
@@ -1302,6 +1372,8 @@ $limiteInicial = 10;
                         signal: controller.signal
                     });
 
+                    if (controlador !== controller) return;
+
                     if (resp.redirected && /\/index\.php|\/login\//i.test(resp.url || '')) {
                         window.location.href = resp.url;
                         return;
@@ -1310,9 +1382,13 @@ $limiteInicial = 10;
                     let data = null;
                     try { data = await resp.json(); } catch (e) { data = null; }
 
+                    if (controlador !== controller) return;
+
                     const actuales = filtrosActuales();
                     if (filtros.limite !== actuales.limite || filtros.sucursal !== actuales.sucursal) {
-                        recargaPendiente = true;
+                        // Cambiaron los filtros mientras llegaba la respuesta.
+                        terminarPeticion(controller);
+                        cargarVentas({ inmediato: true });
                         return;
                     }
 
@@ -1324,13 +1400,17 @@ $limiteInicial = 10;
 
                     ultimoError = '';
                     ultimaCargaOkMs = Date.now();
-                    aplicarDatos(data);
-                } catch (err) {
-                    const actuales = filtrosActuales();
-                    if (filtros.limite !== actuales.limite || filtros.sucursal !== actuales.sucursal) {
-                        recargaPendiente = true;
-                        return;
+                    if (typeof data.firma === 'string' && data.firma !== '') {
+                        firmaActual = data.firma;
                     }
+                    aplicarDatos(data);
+                    terminarPeticion(controller);
+                    // La respuesta llegó porque hubo cambios o venció la espera:
+                    // se reabre la escucha de inmediato para la próxima venta.
+                    programarSiguiente(0);
+                } catch (err) {
+                    if (controlador !== controller) return;
+                    terminarPeticion(controller);
                     if (err && err.name === 'AbortError') {
                         ultimoError = 'El servidor tardó demasiado en responder.';
                     } else if (err && err.controlado) {
@@ -1346,19 +1426,21 @@ $limiteInicial = 10;
                             false
                         );
                     }
+                    programarSiguiente(REINTENTO_ERROR_MS);
                 } finally {
                     clearTimeout(timeoutId);
-                    cargando = false;
-                    if (refrescarBtn) {
-                        refrescarBtn.disabled = false;
-                        refrescarBtn.classList.remove('is-loading');
-                    }
-                    actualizarTiempoEstado();
-                    if (recargaPendiente) {
-                        recargaPendiente = false;
-                        cargarVentas();
-                    }
                 }
+            };
+
+            const reiniciarPorFiltro = function (mensaje) {
+                reiniciarDeteccion = true;
+                firmaActual = '';
+                ultimoKey = '';
+                ultimoError = '';
+                cancelarPeticion();
+                limpiarTemporizador();
+                renderEstadoVacio('Actualizando ventas…', mensaje, 'sync-outline', true);
+                cargarVentas({ inmediato: true });
             };
 
             if (segEl) {
@@ -1374,39 +1456,38 @@ $limiteInicial = 10;
                         b.setAttribute('aria-pressed', activo ? 'true' : 'false');
                     });
                     if (statLimitEl) statLimitEl.textContent = String(limite);
-                    reiniciarDeteccion = true;
-                    ultimoKey = '';
-                    renderEstadoVacio('Actualizando ventas…', 'Consultando las ventas con el filtro seleccionado.', 'sync-outline', true);
-                    cargarVentas();
+                    reiniciarPorFiltro('Consultando las ventas con el filtro seleccionado.');
                 });
             }
 
             if (sucursalEl) {
                 sucursalEl.addEventListener('change', function () {
-                    reiniciarDeteccion = true;
-                    ultimoKey = '';
-                    renderEstadoVacio('Actualizando ventas…', 'Consultando las ventas de la sucursal seleccionada.', 'sync-outline', true);
-                    cargarVentas();
+                    reiniciarPorFiltro('Consultando las ventas de la sucursal seleccionada.');
                 });
             }
 
             if (refrescarBtn) {
                 refrescarBtn.addEventListener('click', function () {
-                    cargarVentas();
+                    if (document.visibilityState === 'hidden') return;
+                    cargarVentas({ inmediato: true });
                 });
             }
 
             document.addEventListener('visibilitychange', function () {
                 if (document.visibilityState === 'hidden') {
+                    cancelarPeticion();
+                    limpiarTemporizador();
                     actualizarTiempoEstado();
                 } else {
                     actualizarTiempoEstado();
-                    if (!cargando) cargarVentas();
+                    cargarVentas({ inmediato: true });
                 }
             });
 
             window.addEventListener('online', function () {
-                if (!cargando) cargarVentas();
+                if (document.visibilityState !== 'hidden') {
+                    cargarVentas({ inmediato: true });
+                }
             });
 
             window.addEventListener('offline', function () {
@@ -1414,12 +1495,9 @@ $limiteInicial = 10;
                 actualizarTiempoEstado();
             });
 
+            // Solo actualiza el texto "actualizado hace X s"; no hace peticiones.
             setInterval(function () {
                 actualizarTiempoEstado();
-                if (document.visibilityState === 'hidden') return;
-                if (!cargando && (Date.now() - ultimaSolicitudMs) >= REFRESCO_MS) {
-                    cargarVentas();
-                }
             }, 1000);
 
             cargarVentas();
