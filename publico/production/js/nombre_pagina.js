@@ -3,6 +3,7 @@ const configPaginas = {
   "ventas.php": { titulo: "Ventas", subtitulo: "Caja de despacho" },
   "index.php": { titulo: "Dashboard", subtitulo: "Resumen y estadísticas" },
   "listaVentas.php": { titulo: "Ventas", subtitulo: "Ventas del dia" },
+  "ventas_tiempo_real.php": { titulo: "Ventas en tiempo real", subtitulo: "Últimas ventas de las cajas, actualizadas automáticamente" },
   "creditos.php": { titulo: "Creditos", subtitulo: "Lista de creditos" },
   "productos.php": { titulo: "Productos", subtitulo: "Lista de productos" },
   "clientes.php": { titulo: "Clientes", subtitulo: "Gestión de clientes" },
